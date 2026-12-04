@@ -1,0 +1,154 @@
+# Umdriveni — rides in Sterkspruit
+
+A web app with three sides:
+
+- **Riders** register once, sign in, pick a pickup and drop-off on the map, see the upfront price, request a car and track the driver live.
+- **Drivers** (invite only) go online, get ride requests with a sound, accept, navigate with Google Maps, and mark *Arrived → Start trip → Complete trip*. They see what they earned and what they owe Umdriveni.
+- **Admin** (you) sees your share of every fare, cash owed per driver, a live map, all rides, drivers and invites, cars, riders, and can change the rates, your commission % and the service area.
+
+Rides can only start and end inside a 12 km circle around Sterkspruit (changeable in *Rates & settings*). Payment is cash to the driver.
+
+## Pricing (defaults, all editable in admin)
+
+| Item | Default | Source |
+|---|---|---|
+| Base fare | R5.00 | Uber SA uberX |
+| Per km | R7.50 | Uber SA uberX |
+| Per minute | R0.75 | Uber SA uberX |
+| Minimum fare | R25 | Uber SA uberX |
+| Your commission | 25% | about what Uber takes |
+
+Fare = base + km × per-km + minutes × per-minute, never below the minimum, rounded to the nearest rand. The rider is shown the price before booking and pays that price. If a trip takes more than 1.5× the expected time, it is re-priced on the real minutes.
+
+## Status
+
+Supabase is already connected: project **umdriveni** (`rmvyjmpkkubjynefvutz`, EU West), database set up, keys in `config.js`.
+Remaining: host the folder (step 5), set the Site URL (step 4), register, and become admin (step 6).
+
+## Setup (about 15 minutes)
+
+1. **Create a Supabase project** at supabase.com (free tier is fine to start).
+2. In Supabase → **SQL Editor**, paste the whole of `supabase/schema.sql` and press **Run**.
+3. In Supabase → **Project Settings → API**, copy the *Project URL* and *anon / publishable key* into `config.js`.
+4. In Supabase → **Authentication → URL Configuration**, set *Site URL* to where the app will live (e.g. `https://umdriveni.co.za`).
+5. **Host the folder** (it's plain HTML/JS, no build step): drag it into Vercel, Netlify or any web host.
+6. (Already done for this project.) To make another admin, run in the SQL Editor:
+   ```sql
+   update public.profiles set role = 'admin' where email = 'you@example.com';
+   ```
+   Sign out and back in: you'll see the Admin dashboard.
+7. In Admin → **Cars**, add your 2 cars.
+8. In Admin → **Drivers & invites**, invite each driver (name, email, phone, car). Send them the link by WhatsApp. They register with that same email and become a driver with that car.
+
+## Works like an app on phones
+
+- First launch shows a splash screen, then a welcome screen, then register / sign in.
+- The site is installable: on Android Chrome use *Menu → Install Umdriveni app* (also in the app's own menu); on iPhone Safari tap *Share → Add to Home Screen*. It then opens full-screen with its own icon, like a native app.
+- Needs HTTPS (Vercel/Netlify give this automatically) for install and GPS to work.
+
+## Good to know
+
+- Supabase asks new users to confirm their email by default. To let people sign in straight away, turn off *Confirm email* in Authentication → Providers → Email.
+- Drivers must keep the Umdriveni page open with location on while online. Add it to the phone home screen for an app-like feel.
+- Maps use the standard OpenStreetMap map (tile.openstreetmap.org — free for light use, must show the © OpenStreetMap credit, which the app does), routes use the free OSRM demo server, place search uses Nominatim. These are fine for a small town; for heavy traffic later, switch to a paid routing/maps service.
+- All money and ride changes run inside the database, so nobody can change a fare, accept a ride twice, or make themselves admin from the browser.
+
+## Car sizes, drivers and notifications (update 2)
+
+- Drivers add their own car after registering: **Small (2 passengers)**, **Medium (4)** or **Van (6)**. Riders choose how many people are travelling, and only drivers whose car fits see (and can accept) the request. Fares are the same for every size.
+- Driver sign-in on phones: the welcome screen has an **"I'm an Umdriveni driver"** button; the sign-in page also has a "Driver sign in" link.
+- Phone notifications: drivers get "New ride request" alerts; riders get "driver on the way", "driver has arrived" and "trip complete". Sent by the `notify` Supabase function (already deployed), triggered by the database.
+- iPhone: notifications only work after *Share → Add to Home Screen* and opening Umdriveni from the home screen (iOS 16.4+).
+
+## Update 6 (ride requests + WhatsApp)
+
+- Requests nobody accepts are cancelled automatically after **12 minutes** (database timer, every minute). The rider is told no driver was available and gets a WhatsApp button to the office.
+- **Admin alerts:** every new request is sent as a phone notification to the admin (turn on notifications on the admin's Ride requests screen). Expired requests also alert the admin.
+- **Ride requests screen** (admin on a phone, and the first tab on a computer): each waiting request with a countdown, Call / WhatsApp the passenger, and for each free driver whose car fits: **WhatsApp** (ride details pre-filled) or **Assign** (gives the ride straight to that driver; rider and driver are notified).
+- Riders waiting more than 3 minutes see **"Waiting too long? WhatsApp Umdriveni"** (064 906 7374) with their ride details and live trip link pre-filled.
+
+## Update 5 (launch polish)
+
+- Everyone (riders and drivers) must accept the Terms of use and Privacy notice the first time they sign in (and again if the terms version changes: `TERMS_VERSION` in `app-1.js`).
+- Riders and drivers must give a reason when cancelling; the other side is told the reason, and Admin → Rides shows who cancelled and why.
+- Menu → **My profile**: change name, cellphone and password.
+- Hospitals, clinics, schools, shops, taxi ranks, banks, filling stations and more appear as icons on the map (from OpenStreetMap, refreshed daily), together with your Admin → Places. Tap an icon to use it as pickup or destination; they are also searchable ("hospital", "school", "KFC").
+- Drivers can only sign in with the login sent by the admin (no driver registration).
+
+## Soft-launch checklist
+
+Done in the app:
+- Favicon (browser tab, phone home screen, install icon), social preview image for WhatsApp/Facebook links (`images/og-image.jpg`)
+- SEO: title, description, link-preview tags, Google business details (TaxiService in Sterkspruit), `robots.txt`, `sitemap.xml`; shared trip links are kept out of Google
+- "Powered by Umvemnyama Group" on welcome, sign-in, menu, trip page and admin
+- Privacy notice (POPIA) and Terms of use pages, linked from the footer and the Register form; 404 page
+- `vercel.json`: security headers and caching so every new version reaches phones straight away
+- Drivers only see ride requests from the last 15 minutes; riders waiting over 10 minutes are told no driver has accepted yet
+
+Do in Supabase (one-time, dashboard only):
+1. **Authentication → URL Configuration:** Site URL = `https://umdriveniapp.vercel.app`, and add it to Redirect URLs (password-reset emails link here).
+2. **Authentication → Sign In / Providers → Email:** turn off *Confirm email*.
+3. Optional: **Authentication → Password security:** turn on leaked-password protection (if your plan has it).
+
+After publishing:
+- Submit `https://umdriveniapp.vercel.app/sitemap.xml` in Google Search Console.
+- Admin → Places: add Sterkspruit Plaza, KFC, Jola Cafe, taxi rank, hospital, clinics, schools, banks.
+- Do a real test ride on two phones (one rider, one driver) before announcing.
+- Have the Privacy notice and Terms checked by someone with legal knowledge; they are a sensible starting point, not legal advice.
+
+## Drivers and admin (update 4)
+
+- **Drivers can't sign up in the app.** In Admin → Drivers, the admin enters name, email, cellphone and a temporary password, and sends the login by WhatsApp with one tap. (Created by the `admin-users` Supabase function.)
+- First driver sign-in: **1) set own password → 2) profile: face photo, driver's licence (photo or PDF) + expiry date, name, cellphone → 3) car: photo, size (Small 2 / Medium 4 / Van 6), make, model, colour, plate.** Only then can they go online. Riders see the driver's photo.
+- The licence is stored privately (only the driver and the admin can open it); Admin → Drivers has *View licence* and warns when a licence expires within 60 days or has expired.
+- Admin can reset a driver's password (new temporary one) and suspend drivers.
+- **Admin is desktop only**, through the *Admin* link in the footer at the bottom of the page. On a phone, an admin account only sees a "use a computer" message.
+
+## Riding for someone else, sharing, Sterkspruit-only map (update 3)
+
+- The map is locked to Sterkspruit: you can't scroll away or zoom out past the service area.
+- If a rider's phone location is outside Sterkspruit, the app asks whether they want to **order a ride for someone** there. Any rider can also choose *Who's riding? → Someone else* and enter that person's name and cellphone. The driver sees and calls the passenger, plus who booked it.
+- **Share trip on WhatsApp** sends a live trip link (`?trip=…`) that works without signing in: driver name, car, number plate, live position and ETA. Links expire after 24 hours and never show the booker's details.
+- Place search inside Sterkspruit checks **Umdriveni's own Places list first** (Admin → Places: click the map, name the shop, save), then OpenStreetMap (Nominatim + Photon). Places marked *quick pick* show as one-tap shortcuts when booking.
+
+## Google Maps (optional)
+
+Paste a key into `GOOGLE_MAPS_KEY` in `config.js` and the app switches to Google maps, Google place search and Google street addresses. Leave it empty (the default) to use the standard OpenStreetMap map, as on openstreetmap.org. If Google fails to load, the app falls back automatically.
+
+1. Go to console.cloud.google.com, create a project (e.g. "Umdriveni") and add a billing account.
+2. Under *APIs & Services → Library*, enable **Maps JavaScript API**, **Places API (New)** and **Geocoding API**.
+3. Under *Credentials → Create credentials → API key*, restrict the key to *Websites* and add your site address (e.g. `https://umdriveni.vercel.app/*`), and restrict it to those three APIs.
+4. Paste the key into `config.js`. In Google Cloud, set a budget alert (e.g. R200) so you're warned before any charge.
+
+Routes and distances still come from the free OSRM service, so fares don't depend on the Google key.
+
+## Sign-up without email confirmation
+
+In Supabase: *Authentication → Sign In / Providers → Email* → turn off **Confirm email** → Save. New riders are then signed straight in after registering.
+
+## Files
+
+- `privacy.html`, `terms.html`, `404.html`, `legal.css` — launch pages
+- `favicon.ico`, `favicon.svg`, `robots.txt`, `sitemap.xml`, `vercel.json` — favicon, SEO, hosting settings
+- `index.html` — loads `styles-1.css`, `styles-2.css` and `app-1.js` … `app-7.js` in order (the app, split into parts)
+- `maps-google.js` — Google Maps adapter (only used when a key is set)
+- `images/` — welcome hero images (desktop + mobile)
+- `sw.js`, `manifest.json`, `icons/` — install-as-app + notifications
+- `config.js` — your Supabase keys
+- `supabase/schema.sql` + `migration_2_car_sizes_and_push.sql` + `migration_3_friend_rides_and_sharing.sql` — database (already applied to the live project)
+- `supabase/functions/notify/` — the notification sender (already deployed)
+
+## Google Play (Android app)
+- Built as a Trusted Web Activity with PWABuilder from https://umdriveniapp.vercel.app. Package ID: `za.co.umvemnyama.umdriveni`.
+- `.well-known/assetlinks.json` proves the website owns the app. It lists the upload key fingerprint; add Google's App signing key fingerprint after the first Play upload.
+- Account deletion (Google Play requirement): in-app (Menu → My profile → Delete my account) and on `delete-account.html`. Backend: `supabase/functions/delete-account` + `supabase/migration_4_account_deletion.sql`.
+- Full step-by-step guide: "Umdriveni on Google Play — publishing guide" doc.
+
+## Location picking (v18)
+- Pickup and destination open a full-screen search (results stay above the phone keyboard). Own places and recent places show instantly; OpenStreetMap results follow.
+- "Use my current location" listens to GPS for up to 9 seconds and keeps the most accurate fix. If it is rougher than 80 m, the rider nudges a centre pin to the exact spot.
+- "Choose on the map": the map moves under a fixed pin, which shows the nearest place name ("Near KFC Sterkspruit"). A tap on the map starts this mode instead of dropping a pin straight away.
+- Tapping a shop, school or clinic icon offers "Pickup here" / "Go here".
+- Optional note for the driver ("green gate opposite the clinic") is added to the pickup address.
+- Frequent spots (v19): ⭐ the rider's own places (2+ trips, from their history) and 🔥 Sterkspruit-wide spots (2+ trips in 120 days, `frequent_spots()` in the database). Shown as one-tap chips on the booking card and at the top of search.
+"# Umdriveni" 
