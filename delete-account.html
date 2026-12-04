@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delete your account — Umdriveni</title>
+  <meta name="description" content="How to delete your Umdriveni account and the personal information linked to it.">
+  <link rel="canonical" href="https://umdriveniapp.vercel.app/delete-account.html">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="favicon.ico" sizes="48x48">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="legal.css">
+  <style>
+    form{display:grid;gap:12px;margin-top:6px}
+    label{font-weight:700;font-size:14px}
+    input{width:100%;padding:13px 14px;border:1.5px solid #E4E0D5;border-radius:14px;font:inherit;background:#fff}
+    button{border:0;cursor:pointer;font:inherit}
+    .danger{background:#B3261E;color:#fff;padding:14px 22px;border-radius:999px;font-weight:800}
+    .danger:disabled{opacity:.6}
+    #msg{font-weight:700;min-height:1.4em}
+    #msg.err{color:#B3261E} #msg.ok{color:#1F5A43}
+  </style>
+</head>
+<body>
+<header><a href="./"><img src="icons/icon-192.png" alt="">Umdriveni</a></header>
+<main>
+  <h1>Delete your Umdriveni account</h1>
+  <p class="muted">Umdriveni is run by Umvemnyama Group, Sterkspruit.</p>
+
+  <h2>In the app</h2>
+  <p>Open Umdriveni, tap the <b>menu</b>, choose <b>My profile</b>, then <b>Delete my account</b> and type DELETE to confirm.</p>
+
+  <h2>On this page</h2>
+  <p>Sign in with your Umdriveni email and password to delete your account right now.</p>
+  <div class="box">
+    <form id="f">
+      <div><label for="em">Email</label><input id="em" type="email" autocomplete="email" required></div>
+      <div><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
+      <div><label for="cf">Type DELETE to confirm</label><input id="cf" autocomplete="off" required></div>
+      <button class="danger" id="go">Delete my account permanently</button>
+      <div id="msg" role="status"></div>
+    </form>
+  </div>
+  <p>Can't sign in? Send a request from the email or cellphone number on your account to <a href="mailto:admin@umvemnyama.co.za?subject=Delete my Umdriveni account">admin@umvemnyama.co.za</a> or WhatsApp <a href="https://wa.me/27649067374">064 906 7374</a>. We will confirm it's you and delete the account within 7 days.</p>
+
+  <h2>What is deleted</h2>
+  <ul>
+    <li>Your account and sign-in details</li>
+    <li>Your name, cellphone number and email</li>
+    <li>Your profile photo, and for drivers: driver's licence, licence expiry and car photo</li>
+    <li>Notification settings and (for drivers) your last known location</li>
+    <li>Names and numbers of people you booked rides for</li>
+  </ul>
+  <h2>What is kept</h2>
+  <p>Trip records (date, pickup and drop-off area, distance and fare) are kept for up to 5 years for accounting and legal purposes. They are no longer linked to your name, number or email.</p>
+  <a class="btn" href="./">Back to Umdriveni</a>
+</main>
+<footer>© 2026 Umdriveni · Powered by <a class="pw" href="https://umvemnyama.co.za" target="_blank" rel="noopener">Umvemnyama Group</a> · <a href="privacy.html">Privacy</a> <a href="terms.html">Terms</a></footer>
+<script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+  import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, { auth: { persistSession: false } });
+  const msg = document.getElementById('msg'), go = document.getElementById('go');
+  const say = (t, ok) => { msg.textContent = t; msg.className = ok ? 'ok' : 'err'; };
+  document.getElementById('f').onsubmit = async (e) => {
+    e.preventDefault();
+    if (document.getElementById('cf').value.trim().toUpperCase() !== 'DELETE') return say('Type DELETE to confirm.');
+    go.disabled = true; say('Checking your details…', true);
+    const { error: se } = await sb.auth.signInWithPassword({ email: document.getElementById('em').value.trim(), password: document.getElementById('pw').value });
+    if (se) { go.disabled = false; return say('Email or password is not correct.'); }
+    const { data, error } = await sb.functions.invoke('delete-account', { body: { confirm: 'DELETE' } });
+    let m = data?.error;
+    if (error && !m) { try { m = (await error.context.json()).error; } catch { m = error.message; } }
+    await sb.auth.signOut().catch(() => {});
+    if (m) { go.disabled = false; return say(m); }
+    e.target.reset(); say('Your account has been deleted. Thank you for riding with Umdriveni.', true);
+  };
+</script>
+</body>
+</html>

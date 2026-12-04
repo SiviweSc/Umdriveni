@@ -1,0 +1,5 @@
+User-agent: *
+Allow: /
+Disallow: /*?trip=
+
+Sitemap: https://umdriveniapp.vercel.app/sitemap.xml

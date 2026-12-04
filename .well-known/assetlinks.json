@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "za.co.umvemnyama.umdriveni",
+      "sha256_cert_fingerprints": [
+        "8E:24:82:4E:D2:65:38:C3:44:B2:DA:30:EC:25:38:C5:AC:6B:6E:28:BC:17:E5:84:41:E9:8E:AA:12:B5:84:78"
+      ]
+    }
+  }
+]
