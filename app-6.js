@@ -162,10 +162,29 @@ async function adminSettings(m) {
         <div class="grid2">${f('base_fare', 'Base fare')}${f('per_km', 'Per kilometre')}${f('per_min', 'Per minute')}${f('min_fare', 'Minimum fare')}${f('booking_fee', 'Booking fee', '0.01', 'Optional, added to every trip')}</div>
         <div id="example" class="notice" style="margin-top:14px"></div></div>
       <div class="panel"><h3>Your share</h3><div class="grid2">${f('commission_pct', 'Umdriveni commission %', '0.5', 'Uber takes about 25%. The driver keeps the rest.')}</div></div>
+      <div class="panel"><h3>Wallet change (cash trips)</h3><p class="small muted" style="margin:-6px 0 14px">When a driver has no change, the change goes into the rider's Umdriveni wallet. The driver keeps the cash and hands it over when you settle up. These limits stop a driver from holding too much.</p>
+        <div class="grid2">${f('max_change_credit', 'Most change per trip (R)', '1')}${f('driver_daily_change_limit', 'Most change per driver per day (R)', '1')}</div></div>
       <div class="panel"><h3>Service area</h3><p class="small muted" style="margin:-6px 0 14px">Rides can only start and end inside this circle around Sterkspruit.</p>
         <div class="grid2">${f('center_lat', 'Centre latitude', '0.0001')}${f('center_lng', 'Centre longitude', '0.0001')}${f('radius_km', 'Radius (km)', '0.5')}</div></div>
       <button class="btn sun">Save settings</button>
-    </form>`;
+    </form>
+    <div class="panel" style="margin-top:18px" id="yocoPanel"><h3>Card payments (Yoco)</h3><p class="small muted">Checking…</p></div>`;
+  const yocoPanel = async () => {
+    const { data } = await yocoCall({ action: 'status' });
+    const box = $('#yocoPanel'); if (!box) return;
+    box.innerHTML = `<h3>Card payments (Yoco)</h3>` + (!data?.keySet
+      ? `<p class="small muted" style="margin:-6px 0 0">Not switched on. Add your Yoco secret key in Supabase → Edge Functions → Secrets as <b>YOCO_SECRET_KEY</b>, then come back here and press Connect.</p>`
+      : data.connected
+        ? `<p class="small" style="margin:-6px 0 12px">✓ Connected. Riders can choose <b>Card</b> and pay on Yoco's secure page once a driver accepts, before the trip starts. Money goes to your Yoco account.</p><button class="btn ghost" id="yocoSetup">Reconnect</button>`
+        : `<p class="small muted" style="margin:-6px 0 12px">Your Yoco key is set. Press Connect so Yoco can tell Umdriveni when a payment goes through.</p><button class="btn sun" id="yocoSetup">Connect Yoco</button>`);
+    $('#yocoSetup') && ($('#yocoSetup').onclick = async (ev) => {
+      ev.target.disabled = true; ev.target.textContent = 'Connecting…';
+      const r = await yocoCall({ action: 'setup' });
+      if (r.msg) { toast(r.msg, true); ev.target.disabled = false; ev.target.textContent = 'Connect Yoco'; return; }
+      S.cards = true; toast(r.data?.live ? 'Yoco connected — card payments are live' : 'Yoco connected (test key — no real money moves)'); yocoPanel();
+    });
+  };
+  yocoPanel();
   const example = () => {
     const v = Object.fromEntries(new FormData($('#sf'))); const n = (k) => +v[k] || 0;
     const ex = (km, min) => Math.round(Math.max(n('min_fare'), n('base_fare') + n('per_km') * km + n('per_min') * min) + n('booking_fee'));
@@ -181,4 +200,171 @@ async function adminSettings(m) {
     if (error) return toast(errMsg(error), true);
     S.settings = data; toast('Settings saved');
   };
+}
+
+// ---------- Driver applications (from the public /apply page)
+const APP_STATUS = { new: ['New', 'blue'], interview: ['Interview', 'amber'], approved: ['Approved', 'green'], rejected: ['Not successful', 'red'] };
+const APP_FILES = { cv: 'CV', id_copy: 'ID copy', licence: 'Licence', police_clearance: 'Police clearance', prdp: 'PrDP', photo: 'Photo' };
+async function adminApplications(m) {
+  m.innerHTML = `<h2>Driver applications</h2><p class="muted small" style="margin:-10px 0 14px">From the Apply to drive page: <a class="link" href="/apply" target="_blank">${location.host}/apply</a>. Documents open for 5 minutes when you click them.</p>
+    <div class="seg" id="af">${[['all', 'All'], ['new', 'New'], ['interview', 'Interview'], ['approved', 'Approved'], ['rejected', 'Not successful']].map(([k, l]) => `<button data-f="${k}">${l}</button>`).join('')}</div><div id="al" style="margin-top:14px"><p class="muted">Loading…</p></div>`;
+  let filter = 'new';
+  const load = async () => {
+    $$('#af button').forEach((b) => b.classList.toggle('on', b.dataset.f === filter));
+    let q = sb.from('driver_applications').select('*').order('created_at', { ascending: false }).limit(200);
+    if (filter !== 'all') q = q.eq('status', filter);
+    const { data, error } = await q;
+    if (error) return ($('#al').innerHTML = `<div class="notice err">${esc(errMsg(error))}</div>`);
+    $('#al').innerHTML = (data || []).map((a) => `<div class="panel app-card">
+      <div class="row between" style="align-items:flex-start;gap:12px"><div><b style="font-size:17px">${esc(a.full_name)}</b> <span class="pill ${APP_STATUS[a.status][1]}">${APP_STATUS[a.status][0]}</span>
+        <div class="small muted">${esc(a.area || '')} · applied ${when(a.created_at)} · age ${a.date_of_birth ? ageFrom(a.date_of_birth) : '—'}</div></div>
+        <div class="row" style="gap:8px"><a class="btn sm ghost" href="tel:${esc(a.phone)}">${esc(a.phone)}</a><a class="btn sm ghost" href="mailto:${esc(a.email)}">Email</a></div></div>
+      <div class="grid3 small" style="margin-top:10px">
+        <div><span class="muted">ID</span><br>${esc(a.id_number || '—')}</div>
+        <div><span class="muted">Licence</span><br>Code ${esc(a.licence_code || '—')} · expires ${esc(a.licence_expiry || '—')}</div>
+        <div><span class="muted">PrDP</span><br>${a.has_prdp ? `Yes · expires ${esc(a.prdp_expiry || '—')}` : 'No'}</div>
+        <div><span class="muted">Driving</span><br>${a.years_driving ?? '—'} years · ${esc(a.availability || '')}</div>
+        <div><span class="muted">Own car</span><br>${a.has_car ? esc(a.car_details || 'Yes') : 'No'}</div>
+        <div><span class="muted">Languages</span><br>${esc(a.languages || '—')}</div>
+        <div><span class="muted">Criminal record</span><br>${a.criminal_record ? `<b style="color:#B3261E">Yes</b> — ${esc(a.criminal_details || '')}` : 'No'}</div>
+        <div><span class="muted">Emergency contact</span><br>${esc(a.emergency_name || '—')} · ${esc(a.emergency_phone || '')}</div>
+        <div><span class="muted">Reference</span><br>${esc(a.reference_name || '—')} · ${esc(a.reference_phone || '')}</div>
+      </div>
+      ${a.experience ? `<p class="small" style="margin:10px 0 0"><span class="muted">Experience:</span> ${esc(a.experience)}</p>` : ''}
+      <p class="small" style="margin:6px 0 0"><span class="muted">Address:</span> ${esc(a.address || '—')}</p>
+      <div class="chips" style="margin-top:10px">${Object.entries(APP_FILES).filter(([k]) => a.files?.[k]).map(([k, l]) => `<button data-doc="${esc(a.files[k])}">${I.doc} ${l}</button>`).join('')}</div>
+      <div class="row" style="gap:8px;margin-top:12px;flex-wrap:wrap">
+        <select class="input" data-st="${a.id}" style="max-width:220px">${Object.entries(APP_STATUS).map(([k, [l]]) => `<option value="${k}" ${a.status === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <input class="input grow" data-note="${a.id}" placeholder="Notes (interview date, outcome…)" value="${esc(a.admin_notes || '')}">
+        <button class="btn sm" data-save="${a.id}">Save</button>
+        ${a.status === 'approved' ? `<button class="btn sm sun" data-create="${a.id}">Create driver login</button>` : ''}
+      </div></div>`).join('') || '<p class="muted">No applications here yet.</p>';
+    $$('[data-doc]').forEach((b) => (b.onclick = async () => {
+      const w = window.open('', '_blank');
+      const { data: s, error } = await sb.storage.from('driver-applications').createSignedUrl(b.dataset.doc, 300);
+      if (error) { w && w.close(); return toast(errMsg(error), true); }
+      if (w) w.location = s.signedUrl; else location.href = s.signedUrl;
+    }));
+    $$('[data-save]').forEach((b) => (b.onclick = async () => {
+      const id = b.dataset.save;
+      const { error } = await sb.from('driver_applications').update({ status: $(`[data-st="${id}"]`).value, admin_notes: $(`[data-note="${id}"]`).value.trim() || null }).eq('id', id);
+      if (error) return toast(errMsg(error), true);
+      toast('Saved'); load();
+    }));
+    $$('[data-create]').forEach((b) => (b.onclick = () => {
+      const a = data.find((x) => x.id === b.dataset.create);
+      adminTab = 'drivers'; runCleanup(); renderAdmin();
+      setTimeout(() => { const f = document.querySelector('#main form'); if (!f) return; if (f.full_name) f.full_name.value = a.full_name; if (f.email) f.email.value = a.email; if (f.phone) f.phone.value = a.phone; toast('Details filled in — check them and create the login'); }, 400);
+    }));
+  };
+  $$('#af button').forEach((b) => (b.onclick = () => { filter = b.dataset.f; load(); }));
+  load();
+}
+
+// ---------- Wallets: change disputes and manual adjustments
+async function adminWallets(m) {
+  m.innerHTML = `<h2>Wallets</h2><p class="muted small" style="margin:-10px 0 14px">Change from cash trips that riders haven't confirmed or say is wrong, plus every rider's balance.</p><div id="wl"><p class="muted">Loading…</p></div>`;
+  const load = async () => {
+    const [{ data: tx }, { data: profiles }] = await Promise.all([
+      sb.from('wallet_tx').select('*').order('created_at', { ascending: false }).limit(1000),
+      sb.from('profiles').select('id,full_name,phone,role'),
+    ]);
+    const names = Object.fromEntries((profiles || []).map((p) => [p.id, p]));
+    const open = (tx || []).filter((t) => ['pending', 'disputed'].includes(t.status));
+    const bal = {};
+    (tx || []).filter((t) => t.status === 'confirmed').forEach((t) => (bal[t.user_id] = (bal[t.user_id] || 0) + +t.amount));
+    const rows = Object.entries(bal).filter(([, v]) => Math.abs(v) > 0.001).sort((a, b) => b[1] - a[1]);
+    $('#wl').innerHTML = `
+      <div class="panel"><h3>Needs attention (${open.length})</h3>
+        <div class="tablewrap"><table><thead><tr><th>When</th><th>Rider</th><th>Driver</th><th>Change</th><th>Details</th><th>Status</th><th></th></tr></thead><tbody>
+        ${open.map((t) => `<tr><td>${when(t.created_at)}</td><td>${esc(names[t.user_id]?.full_name || '—')}<div class="tiny muted">${esc(names[t.user_id]?.phone || '')}</div></td><td>${esc(names[t.driver_id]?.full_name || '—')}</td><td><b>${money2(t.amount)}</b></td><td class="small">${esc(t.note || '')}</td>
+          <td><span class="pill ${t.status === 'disputed' ? 'red' : 'amber'}">${t.status === 'disputed' ? 'Rider says wrong' : 'Waiting for rider'}</span></td>
+          <td style="white-space:nowrap"><button class="btn sm green" data-ok="${t.id}">Confirm</button> <button class="btn sm ghost" data-void="${t.id}">Cancel it</button></td></tr>`).join('') || '<tr><td colspan="7" class="muted">Nothing to check.</td></tr>'}
+        </tbody></table></div></div>
+      <div class="panel"><h3>Add or remove wallet money</h3><form id="adj" class="grid3">
+        <select class="input" name="user" required><option value="">Choose rider…</option>${(profiles || []).filter((p) => p.role === 'rider').sort((a, b) => (a.full_name || '').localeCompare(b.full_name || '')).map((p) => `<option value="${p.id}">${esc(p.full_name || p.phone || p.id)}</option>`).join('')}</select>
+        <input class="input" name="amount" type="number" step="0.01" required placeholder="Amount, e.g. 20 or -20">
+        <input class="input" name="note" placeholder="Reason" required>
+        <button class="btn sun">Save</button></form></div>
+      <div class="panel"><h3>Rider balances</h3><div class="tablewrap"><table><thead><tr><th>Rider</th><th>Phone</th><th>Balance</th></tr></thead><tbody>
+        ${rows.map(([id, v]) => `<tr><td>${esc(names[id]?.full_name || '—')}</td><td>${esc(names[id]?.phone || '')}</td><td><b>${money2(v)}</b></td></tr>`).join('') || '<tr><td colspan="3" class="muted">No wallet balances yet.</td></tr>'}
+      </tbody></table></div></div>`;
+    const act = async (action, id) => { const { error } = await sb.rpc('admin_wallet', { p_action: action, p_tx_id: id }); if (error) return toast(errMsg(error), true); toast(action === 'confirm' ? 'Added to the rider\'s wallet' : 'Cancelled — not added'); load(); };
+    $$('[data-ok]').forEach((b) => (b.onclick = () => act('confirm', b.dataset.ok)));
+    $$('[data-void]').forEach((b) => (b.onclick = () => confirm('Cancel this change credit? The rider will not get it.') && act('void', b.dataset.void)));
+    $('#adj').onsubmit = async (e) => {
+      e.preventDefault(); const f = e.target;
+      const { error } = await sb.rpc('admin_wallet', { p_action: 'adjust', p_user: f.user.value, p_amount: +f.amount.value, p_note: f.note.value.trim() });
+      if (error) return toast(errMsg(error), true);
+      toast('Wallet updated'); load();
+    };
+  };
+  load();
+}
+
+// ---------- Zi Kipani posters (adverts): pop up once per person after sign-in, then listed in the app
+async function adminPromos(m) {
+  const toLocal = (d) => { const x = new Date(d); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+  const places = await allPlaces().catch(() => []);
+  m.innerHTML = `<h2>Zi Kipani posters</h2>
+    <p class="muted small" style="margin:-10px 0 14px">Each new poster pops up <b>once</b> for every rider and driver the next time they open the app — after that it never pops up again for them, even if they just close it. While it's running it stays listed under <b>Zi Kipani around you</b>, with a "Get a ride there" button.</p>
+    <form id="pf" class="panel"><h3>Add a poster</h3>
+      <div class="grid2">
+        <div class="field"><label>Title</label><input class="input" name="title" required placeholder="e.g. Sip & Paint at The Spot"></div>
+        <div class="field"><label>Short line under the title</label><input class="input" name="subtitle" placeholder="e.g. Sat 5 Dec · packages from R500"></div>
+        <div class="field"><label>Poster image</label><input class="input" type="file" name="img" accept="image/*" required></div>
+        <div class="field"><label>Venue (for "Get a ride there")</label><select class="input" name="venue"><option value="">No ride button</option>${places.sort((a, b) => a.name.localeCompare(b.name)).map((x, i) => `<option value="${places.indexOf(x)}">${esc(x.name)}</option>`).join('')}</select></div>
+        <div class="field"><label>Show from</label><input class="input" type="datetime-local" name="starts_at" value="${toLocal(new Date())}" required></div>
+        <div class="field"><label>Stop showing after</label><input class="input" type="datetime-local" name="ends_at" required></div>
+        <div class="field"><label>Button text (optional)</label><input class="input" name="cta_label" placeholder="WhatsApp to book a table"></div>
+        <div class="field"><label>Button link or WhatsApp number (optional)</label><input class="input" name="cta" placeholder="064 911 1691 or https://…"></div>
+        <div class="field"><label>Who sees it</label><select class="input" name="audience"><option value="all">Riders and drivers</option><option value="rider">Riders only</option><option value="driver">Drivers only</option></select></div>
+        <div class="field"><label>Pop-up</label><label class="check" style="margin-top:6px"><input type="checkbox" name="popup" checked><span>Pop up once for everyone</span></label></div>
+      </div>
+      <button class="btn sun" id="pfGo">Publish poster</button>
+    </form>
+    <div id="pl"><p class="muted">Loading…</p></div>`;
+  const load = async () => {
+    const [{ data: list }, { data: stats }] = await Promise.all([
+      sb.from('promos').select('*').order('created_at', { ascending: false }), sb.rpc('promo_stats'),
+    ]);
+    const st = Object.fromEntries((stats || []).map((x) => [x.promo_id, x]));
+    const now = Date.now();
+    $('#pl').innerHTML = `<div class="panel"><h3>Posters</h3><div class="stack">${(list || []).map((p) => {
+      const live = p.active && new Date(p.starts_at) <= now && (!p.ends_at || new Date(p.ends_at) > now);
+      const s = st[p.id] || { seen: 0, rides: 0, links: 0, closed: 0 };
+      return `<div class="promo-row"><img src="${esc(promoImg(p.image_url))}" alt="">
+        <div class="grow"><b>${esc(p.title)}</b> <span class="pill ${live ? 'green' : ''}">${live ? 'Live' : !p.active ? 'Off' : new Date(p.starts_at) > now ? 'Scheduled' : 'Ended'}</span>
+          <div class="small muted">${esc(p.venue_name || 'No venue')} · ${when(p.starts_at)} → ${p.ends_at ? when(p.ends_at) : 'no end'} · ${p.audience === 'all' ? 'everyone' : p.audience + 's'}${p.popup ? ' · pop-up' : ''}</div>
+          <div class="small" style="margin-top:6px"><b>${s.seen}</b> people saw it · <b>${s.rides}</b> tapped Get a ride · <b>${s.links}</b> tapped the button · ${s.closed} closed it</div></div>
+        <div class="row" style="gap:6px"><button class="btn sm ghost" data-tog="${p.id}" data-on="${p.active ? 1 : 0}">${p.active ? 'Turn off' : 'Turn on'}</button><button class="btn sm ghost" data-del="${p.id}" style="color:#B3261E">Delete</button></div></div>`;
+    }).join('') || '<p class="muted">No posters yet.</p>'}</div></div>`;
+    $$('[data-tog]').forEach((b) => (b.onclick = async () => { const { error } = await sb.from('promos').update({ active: b.dataset.on !== '1' }).eq('id', b.dataset.tog); if (error) return toast(errMsg(error), true); load(); }));
+    $$('[data-del]').forEach((b) => (b.onclick = async () => { if (!confirm('Delete this poster and its numbers?')) return; const { error } = await sb.from('promos').delete().eq('id', b.dataset.del); if (error) return toast(errMsg(error), true); toast('Deleted'); load(); }));
+  };
+  $('#pf').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = e.target, btn = $('#pfGo'); btn.disabled = true; btn.textContent = 'Uploading…';
+    try {
+      const file = f.img.files[0]; if (!file) throw new Error('Choose a poster image');
+      const blob = await shrinkImage(file, 1600);
+      const path = `promos/${Date.now()}.jpg`;
+      const { error: ue } = await sb.storage.from('umdriveni').upload(path, blob, { contentType: 'image/jpeg' });
+      if (ue) throw ue;
+      const url = sb.storage.from('umdriveni').getPublicUrl(path).data.publicUrl;
+      const v = f.venue.value !== '' ? places[+f.venue.value] : null;
+      let cta = f.cta.value.trim();
+      if (cta && !/^https?:\/\//.test(cta)) { const d = cta.replace(/\D/g, '').replace(/^0/, '27'); cta = d.length >= 10 ? `https://wa.me/${d}` : ''; }
+      const row = { title: f.title.value.trim(), subtitle: f.subtitle.value.trim() || null, image_url: url,
+        venue_name: v?.name || null, lat: v?.lat ?? null, lng: v?.lng ?? null,
+        starts_at: new Date(f.starts_at.value).toISOString(), ends_at: new Date(f.ends_at.value).toISOString(),
+        popup: f.popup.checked, audience: f.audience.value, cta_label: cta ? (f.cta_label.value.trim() || (/wa\.me/.test(cta) ? 'WhatsApp' : 'More info')) : null, cta_url: cta || null };
+      if (new Date(row.ends_at) <= new Date(row.starts_at)) throw new Error('The end must be after the start');
+      const { error } = await sb.from('promos').insert(row);
+      if (error) throw error;
+      toast('Poster published'); f.reset(); load();
+    } catch (err) { toast(errMsg(err), true); }
+    btn.disabled = false; btn.textContent = 'Publish poster';
+  };
+  load();
 }

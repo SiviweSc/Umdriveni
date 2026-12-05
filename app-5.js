@@ -1,7 +1,7 @@
 // =====================================================================
 //  ADMIN
 // =====================================================================
-const ADMIN_TABS = [['requests', 'Ride requests'], ['overview', 'Overview'], ['live', 'Live map'], ['rides', 'Rides'], ['drivers', 'Drivers'], ['cars', 'Cars'], ['places', 'Places'], ['riders', 'Riders'], ['settings', 'Rates & settings']];
+const ADMIN_TABS = [['requests', 'Ride requests'], ['overview', 'Overview'], ['live', 'Live map'], ['rides', 'Rides'], ['drivers', 'Drivers'], ['cars', 'Cars'], ['places', 'Places'], ['riders', 'Riders'], ['applications', 'Driver applications'], ['wallets', 'Wallets'], ['promos', 'Zi Kipani posters'], ['settings', 'Rates & settings']];
 let adminTab = 'requests';
 
 function renderAdmin() {
@@ -15,7 +15,7 @@ function renderAdmin() {
   </div>`;
   $('#menuBtn').onclick = openMenu;
   $$('[data-tab]').forEach((b) => (b.onclick = () => { adminTab = b.dataset.tab; runCleanup(); renderAdmin(); }));
-  ({ overview: adminOverview, live: adminLive, rides: adminRides, drivers: adminDrivers, cars: adminCars, places: adminPlaces, riders: adminRiders, requests: adminRequests, settings: adminSettings })[adminTab]($('#main'));
+  ({ overview: adminOverview, live: adminLive, rides: adminRides, drivers: adminDrivers, cars: adminCars, places: adminPlaces, riders: adminRiders, requests: adminRequests, applications: adminApplications, wallets: adminWallets, promos: adminPromos, settings: adminSettings })[adminTab]($('#main'));
 }
 
 async function adminOverview(m) {
@@ -32,7 +32,13 @@ async function adminOverview(m) {
     const sum = (a, k) => a.reduce((s, r) => s + Number(r[k] || 0), 0);
     const names = Object.fromEntries((profiles || []).map((p) => [p.id, p.full_name]));
     const byDriver = {};
-    done.forEach((r) => { const d = (byDriver[r.driver_id] ||= { trips: 0, gross: 0, fee: 0, earn: 0 }); d.trips++; d.gross += +r.final_fare; d.fee += +r.platform_fee; d.earn += +r.driver_earnings; });
+    done.forEach((r) => {
+      const d = (byDriver[r.driver_id] ||= { trips: 0, cash: 0, change: 0, earn: 0, other: 0 }); d.trips++;
+      d.cash += +r.cash_received || 0; d.change += +r.change_credit || 0; d.earn += +r.driver_earnings || 0;
+      if (r.payment_method !== 'cash' || +r.wallet_applied) d.other += 1;
+    });
+    const cardDone = done.filter((r) => r.payment_method === 'card');
+    const walletUsed = sum(done, 'wallet_applied');
     const cancelled = (rides || []).filter((r) => r.status === 'cancelled').length;
     const ratings = done.filter((r) => r.rider_rating);
     $('#ov').innerHTML = `
@@ -46,9 +52,13 @@ async function adminOverview(m) {
         <div class="stat"><div class="tiny muted">Registered riders</div><div class="n">${(profiles || []).filter((p) => p.role === 'rider').length}</div></div>
         <div class="stat"><div class="tiny muted">Avg rating</div><div class="n">${ratings.length ? (sum(ratings, 'rider_rating') / ratings.length).toFixed(1) + '★' : '—'}</div></div>
       </div>
-      <div class="panel"><h3>Cash to collect from drivers</h3><p class="small muted" style="margin:-6px 0 12px">Riders pay drivers in cash. This is your share each driver owes you for this period.</p>
-        <div class="tablewrap"><table><thead><tr><th>Driver</th><th>Trips</th><th>Cash collected</th><th>Driver keeps</th><th>Owes you</th></tr></thead><tbody>
-        ${Object.entries(byDriver).map(([id, d]) => `<tr><td>${esc(names[id] || '—')}</td><td>${d.trips}</td><td>${money2(d.gross)}</td><td>${money2(d.earn)}</td><td><b>${money2(d.fee)}</b></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No completed trips in this period.</td></tr>'}
+      <div class="cards" style="margin-top:12px">
+        <div class="stat"><div class="tiny muted">Card payments (Yoco)</div><div class="n">${money2(sum(cardDone, 'paid_amount'))}</div></div>
+        <div class="stat"><div class="tiny muted">Paid from rider wallets</div><div class="n">${money2(walletUsed)}</div></div>
+        <div class="stat"><div class="tiny muted">Change sent to wallets</div><div class="n">${money2(sum(done, 'change_credit'))}</div></div></div>
+      <div class="panel"><h3>Settling up with drivers</h3><p class="small muted" style="margin:-6px 0 12px">Each driver keeps the cash they collect (including any change they put in a rider's wallet instead of giving it back). Card and wallet money comes to you. So: <b>cash kept − driver earnings</b> = what the driver hands over. A negative number means you pay the driver. This keeps wallet change fair: the driver who kept the extra cash pays it in, and the driver who later carries that rider gets paid in full.</p>
+        <div class="tablewrap"><table><thead><tr><th>Driver</th><th>Trips</th><th>Cash kept</th><th>…of which wallet change</th><th>Driver earnings</th><th>Balance</th></tr></thead><tbody>
+        ${Object.entries(byDriver).map(([id, d]) => { const bal = d.cash - d.earn; return `<tr><td>${esc(names[id] || '—')}</td><td>${d.trips}</td><td>${money2(d.cash)}</td><td>${d.change ? money2(d.change) : '—'}</td><td>${money2(d.earn)}</td><td><b>${bal >= 0 ? `Driver owes you ${money2(bal)}` : `You owe driver ${money2(-bal)}`}</b></td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No completed trips in this period.</td></tr>'}
         </tbody></table></div></div>`;
   };
   $$('#range button').forEach((b) => (b.onclick = () => load(b.dataset.d)));

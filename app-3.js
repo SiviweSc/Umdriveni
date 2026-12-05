@@ -11,9 +11,25 @@ async function renderRider() {
   // centre pin used when choosing a spot on the map (the map moves under it, like Uber / Bolt)
   $('.mapwrap').insertAdjacentHTML('beforeend', '<div class="centre-pin" id="cpin" hidden><div class="cp-label" id="cpLabel">Move the map</div><div class="cp-pin"></div><div class="cp-shadow"></div></div>');
   const st = { pickup: null, dropoff: null, quote: null, ride: null, tab: 'book', pay: 'cash', pax: 1, forOther: false, forName: '', forPhone: '', outside: false,
-    note: '', gps: 'idle', gpsMsg: '', mapPick: null, mapHint: '', carsOnline: 0 };
+    note: '', gps: 'idle', gpsMsg: '', mapPick: null, mapHint: '', carsOnline: 0, useWallet: true, changes: [] };
+  // money taken from the wallet for this quote (if the rider chooses to use it)
+  const walletUse = () => (st.useWallet && S.wallet?.balance > 0 && st.quote ? Math.min(S.wallet.balance, st.quote.fare) : 0);
   $('#locBtn').onclick = () => st.gps !== 'busy' && useMyLocation();
   const onTrips = () => { if (!st.ride) { st.tab = 'history'; closeSearch(); exitMapPick(); paint(); } };
+  // "Get a ride there" from a Zi Kipani poster
+  const onGoto = (e) => {
+    const p = e.detail;
+    if (st.ride) return toast('Finish your current ride first', true);
+    st.tab = 'book'; closeSearch(); exitMapPick();
+    const name = p.venue_name || p.title;
+    if (st.pickup && distKm(st.pickup, p) < 0.15) return toast(`You're already at ${name} 🎉`);
+    choose({ lat: p.lat, lng: p.lng, name }, 'dropoff');
+    if (!st.pickup) useMyLocation();
+    toast(`Destination set: ${name}`);
+  };
+  const onPromos = () => { if (!st.ride && !st.mapPick) paint(); };
+  document.addEventListener('umd:goto', onGoto); onCleanup(() => document.removeEventListener('umd:goto', onGoto));
+  document.addEventListener('umd:promos', onPromos); onCleanup(() => document.removeEventListener('umd:promos', onPromos));
   document.addEventListener('umd:trips', onTrips); onCleanup(() => document.removeEventListener('umd:trips', onTrips));
   const needed = () => (!st.pickup ? 'pickup' : 'dropoff');
   // frequent spots as one-tap chips (this rider's own first, then Sterkspruit-wide); hides the spot you're already at
@@ -72,6 +88,7 @@ async function renderRider() {
 
   // set pickup or destination; works out the price once both are set
   const choose = async (p, which) => {
+    if (which === 'pickup' && p) S.me = { lat: p.lat, lng: p.lng };
     if (!inArea(p)) return toast('That spot is outside the Sterkspruit area (dotted circle). Umdriveni only drives inside it.', true);
     const other = which === 'pickup' ? st.dropoff : st.pickup;
     if (other && distKm(other, p) < 0.15) return toast(`That's the same place as your ${which === 'pickup' ? 'destination' : 'pickup'}. Choose a different spot.`, true);
@@ -82,9 +99,9 @@ async function renderRider() {
     addRecent(p);
     if (st.pickup && st.dropoff) {
       const a = st.pickup, b = st.dropoff;
-      const q = await route(a, b);
+      const q = await priceTrip(a, b);
       if (st.pickup !== a || st.dropoff !== b || st.ride) return; // changed again while the price was loading
-      st.quote = q; st.quote.fare = fareQuote(q.km, q.min);
+      st.quote = q;
       paint(); draw(); fit();
     }
   };
@@ -277,6 +294,7 @@ async function renderRider() {
     st.freq = freqChips();
     el.innerHTML = `
       <div class="row between"><h2>${ready ? 'Your ride' : 'Where to?'}</h2><span class="pill ${st.carsOnline ? 'green live' : ''}" id="carsOnline"><span class="dot"></span>${carsText()}</span></div>
+      ${!ready && S.promos?.length ? `<button class="zk-chip" id="zkBtn"><span class="zk-thumb" style="background-image:url('${esc(promoImg(S.promos[0].image_url))}')"></span><span class="grow"><b>Zi Kipani around you 🎉</b><span class="tiny">${esc(S.promos[0].title)}${S.promos.length > 1 ? ` + ${S.promos.length - 1} more` : ''}</span></span><span class="go">›</span></button>` : ''}
       <div class="locsearch" style="margin-top:14px">
         <button class="loc" data-open="pickup"><span class="pin a"></span><span class="grow"><div class="lbl">Pickup${st.forOther ? ' (for someone else)' : ''}</div>
           <div class="val ${st.pickup ? '' : 'ph'}">${st.pickup ? esc(st.pickup.name) : st.gps === 'busy' ? '<span class="spin"></span> Finding your location…' : 'Set pickup'}</div></span><span class="edit">${st.pickup ? 'Change' : ''}</span></button>
@@ -289,11 +307,11 @@ async function renderRider() {
           ${!st.pickup ? `<button id="qGps">${I.locate}<span>My location</span></button>` : ''}
           <button id="qMap"><span>🗺️</span><span>Pin on map</span></button>
         </div>
-        <p class="tiny muted" style="margin:10px 4px 0">From ${money(s.min_fare)} · ${money2(s.per_km)}/km · ${money2(s.per_min)}/min</p>` : ''}
+        <p class="tiny muted" style="margin:10px 4px 0">From ${money(s.min_fare)} · ${money2(s.per_km)}/km · ${money2(s.per_min)}/min · counted from Sterkspruit town to your pickup, then to your destination</p>` : ''}
       ${st.quote ? `
         <div class="field" style="margin:12px 0 0"><input class="input" id="note" maxlength="80" placeholder="Note for the driver, e.g. green gate opposite the clinic" value="${esc(st.note)}"></div>
         <div class="fare" style="margin-top:12px">
-          <div><div class="lbl">Estimated fare</div><div class="sub">${st.quote.km.toFixed(1)} km · ${Math.round(st.quote.min)} min · upfront price</div></div>
+          <div><div class="lbl">Your fare</div><div class="sub">${st.quote.km.toFixed(1)} km trip${st.quote.approachKm >= 0.5 ? ` + ${st.quote.approachKm.toFixed(1)} km from town to fetch you` : ''} · fixed price, paid upfront</div></div>
           <div class="price">${money(st.quote.fare)}</div>
         </div>
         <div class="who">
@@ -310,13 +328,18 @@ async function renderRider() {
         </div>
         <div style="margin-top:14px"><div class="small" style="font-weight:800">Payment method</div>
           <div class="paychips">
-            <button disabled>Card<small>soon</small></button>
-            <button disabled>Wallet<small>soon</small></button>
-            <button class="on">Cash<small>pay driver</small></button>
+            <button data-pay="card" class="${st.pay === 'card' ? 'on' : ''}" ${S.cards ? '' : 'disabled'}>Card<small>${S.cards ? 'pay in app' : 'coming soon'}</small></button>
+            <button data-pay="cash" class="${st.pay === 'cash' ? 'on' : ''}">Cash<small>pay driver</small></button>
+          </div>
+          ${S.wallet?.balance > 0 ? `<label class="wallet-use"><input type="checkbox" id="useW" ${st.useWallet ? 'checked' : ''}><span class="grow"><b>Use my Umdriveni wallet</b><span class="tiny muted">${money2(S.wallet.balance)} available</span></span><b>−${money2(walletUse() || Math.min(S.wallet.balance, st.quote.fare))}</b></label>` : ''}
+          <p class="tiny muted" style="margin:8px 2px 0">${payNote()}</p>
           </div></div>
-        <button class="btn block" style="margin-top:16px" id="request">Find a Ride</button>` :
+        <div id="slide" style="margin-top:16px"></div>
+        <p class="tiny muted" style="margin:8px 2px 0;text-align:center">By sliding you accept this price. A driver then makes their way to you.</p>` :
         (ready ? '<div class="fare" style="margin-top:14px"><div><div class="lbl">Estimated fare</div><div class="sub">Working out your price…</div></div><div class="price"><span class="spin"></span></div></div>' : '')}`;
     $$('[data-open]', el).forEach((b) => (b.onclick = () => openSearch(b.dataset.open)));
+    $('#zkBtn', el) && ($('#zkBtn', el).onclick = openZiKipani);
+    $$('[data-pay]', el).forEach((b) => (b.onclick = () => { st.pay = b.dataset.pay; paint(); }));
     $$('[data-fq]', el).forEach((b) => (b.onclick = () => { const x = st.freq[b.dataset.fq]; choose({ lat: x.lat, lng: x.lng, name: x.name }, needed()); }));
     $('#qGps', el) && ($('#qGps', el).onclick = () => st.gps !== 'busy' && useMyLocation());
     $('#qMap', el) && ($('#qMap', el).onclick = () => enterMapPick(needed()));
@@ -325,19 +348,57 @@ async function renderRider() {
     $$('[data-who]', el).forEach((b) => (b.onclick = () => { st.forOther = b.dataset.who === 'other'; paint(); }));
     $('#fName', el) && ($('#fName', el).oninput = (e) => (st.forName = e.target.value));
     $('#fPhone', el) && ($('#fPhone', el).oninput = (e) => (st.forPhone = e.target.value));
-    $('#request', el) && ($('#request', el).onclick = requestRide);
+    $('#useW', el) && ($('#useW', el).onchange = (e) => { st.useWallet = e.target.checked; paint(); });
+    if ($('#slide', el)) slideToAccept($('#slide', el), `Slide to accept ${money(st.quote.fare)}`, requestRide);
+  };
+  const payNote = () => {
+    const w = walletUse(), due = Math.max(0, (st.quote?.fare || 0) - w);
+    if (w && !due) return `Paid in full from your wallet (${money2(w)}).`;
+    const part = w ? `${money2(w)} from your wallet, then ` : '';
+    return st.pay === 'card' && S.cards
+      ? `${part}${money(due)} by card on Yoco's secure page once your driver accepts — before the trip starts.`
+      : `${part}${money(due)} cash to your driver at pickup, before the trip starts. No change? It goes to your Umdriveni wallet.`;
   };
 
-  const requestRide = async () => {
-    if (st.forOther && (!st.forName.trim() || st.forPhone.replace(/\D/g, '').length < 9)) return toast('Add the passenger\'s name and cellphone number', true);
-    const b = $('#request'); b.disabled = true; b.textContent = 'Requesting…';
+  const loadChanges = async () => { st.changes = await pendingChange(); paint(); };
+  const paidHow = (r) => {
+    const w = +r.wallet_applied || 0;
+    const main = r.payment_method === 'card' ? 'Card (Yoco)' : r.payment_method === 'wallet' ? 'Umdriveni wallet' : 'Cash at pickup';
+    return w && r.payment_method !== 'wallet' ? `${main} + ${money2(w)} wallet` : main;
+  };
+  // what the rider must do to pay upfront, before the driver starts the trip
+  const payPanel = (r) => {
+    const w = +r.wallet_applied || 0, due = Math.max(0, r.est_fare - w);
+    if (!['requested', 'accepted', 'arrived'].includes(r.status)) return r.status === 'in_progress' ? `<div class="pay-panel ok">${I.shield}<div><b>Trip paid</b><div class="small">${paidHow(r)}</div></div></div>` : '';
+    if (!due) return `<div class="pay-panel ok">${I.shield}<div><b>Paid from your wallet</b><div class="small">${money2(w)} — nothing to pay at pickup.</div></div></div>`;
+    const wl = w ? `<div class="tiny" style="margin-top:2px">${money2(w)} already paid from your wallet.</div>` : '';
+    if (r.payment_method === 'card') {
+      if (r.pay_status === 'paid') return `<div class="pay-panel ok">${I.shield}<div><b>Paid by card ✓</b><div class="small">Your driver can start the trip as soon as you're in.</div>${wl}</div></div>`;
+      if (r.status === 'requested') return `<div class="pay-panel">${I.wallet}<div><b>Pay ${money(due)} by card</b><div class="small">As soon as a driver accepts, before the trip starts.</div>${wl}</div></div>`;
+      return `<div class="pay-panel due"><div class="row" style="gap:12px">${I.wallet}<div class="grow"><b>Pay ${money(due)} now</b><div class="small">Your driver can't start the trip until it's paid.</div>${wl}</div></div>
+        <button class="btn sun block" style="margin-top:10px" id="payCard">Pay ${money(due)} by card</button>
+        ${r.pay_status === 'pending' ? '<button class="btn ghost block" style="margin-top:8px" id="payCheck">I\'ve paid — check again</button>' : ''}
+        <button class="link small" style="margin-top:8px" id="toCash">Card not working? Pay cash instead</button></div>`;
+    }
+    return `<div class="pay-panel ${r.status === 'arrived' ? 'due' : ''}">${I.wallet}<div><b>Have ${money(due)} cash ready</b>
+      <div class="small">Pay your driver at pickup, before the trip starts. If they don't have change, the change goes to your Umdriveni wallet.</div>${wl}</div></div>`;
+  };
+  const requestRide = async (reset) => {
+    if (st.forOther && (!st.forName.trim() || st.forPhone.replace(/\D/g, '').length < 9)) { reset(); return toast('Add the passenger\'s name and cellphone number', true); }
     const { data, error } = await sb.rpc('request_ride', {
       p_pickup_lat: st.pickup.lat, p_pickup_lng: st.pickup.lng, p_pickup_address: (st.note.trim() ? `${st.pickup.name} (${st.note.trim()})` : st.pickup.name).slice(0, 200),
       p_dropoff_lat: st.dropoff.lat, p_dropoff_lng: st.dropoff.lng, p_dropoff_address: st.dropoff.name,
-      p_distance_km: +st.quote.km.toFixed(2), p_duration_min: +st.quote.min.toFixed(1), p_payment_method: 'cash', p_passengers: st.pax,
+      p_distance_km: +st.quote.km.toFixed(2), p_duration_min: +st.quote.min.toFixed(1),
+      p_approach_km: +(st.quote.approachKm || 0).toFixed(2), p_approach_min: +(st.quote.approachMin || 0).toFixed(1), p_payment_method: st.pay === 'card' && S.cards ? 'card' : 'cash', p_passengers: st.pax,
       p_for_name: st.forOther ? st.forName.trim() : null, p_for_phone: st.forOther ? st.forPhone.trim() : null,
+      p_accept_fare: st.quote.fare, p_use_wallet: walletUse() > 0,
     });
-    if (error) { toast(errMsg(error), true); b.disabled = false; b.textContent = 'Find a Ride'; return; }
+    if (error) {
+      reset(); toast(errMsg(error), true);
+      if (/profile photo/i.test(errMsg(error))) route_();
+      return;
+    }
+    if (data.wallet_applied > 0) loadWallet();
     setRide(data);
     if (!notifOn() && pushSupported && Notification.permission === 'default') enableNotifications().then(() => paint());
   };
@@ -350,7 +411,7 @@ async function renderRider() {
     rideChan = sb.channel('ride-' + ride.id)
       .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rides', filter: `id=eq.${ride.id}` }, (p) => {
         const prev = st.ride?.status; st.ride = p.new;
-        if (prev !== p.new.status) { if (navigator.vibrate) navigator.vibrate(200); toast(STATUS_LABEL[p.new.status]); refreshParty(); }
+        if (prev !== p.new.status) { if (navigator.vibrate) navigator.vibrate(200); toast(STATUS_LABEL[p.new.status]); refreshParty(); if (+p.new.change_credit > 0) loadChanges(); }
         paint();
       }).subscribe();
     onCleanup(() => rideChan && sb.removeChannel(rideChan));
@@ -360,7 +421,7 @@ async function renderRider() {
     clearInterval(partyIv); partyIv = setInterval(async () => {
       // safety net in case realtime is disconnected
       const { data } = await sb.from('rides').select('*').eq('id', st.ride.id).single();
-      if (data && data.status !== st.ride.status) { st.ride = data; toast(STATUS_LABEL[data.status]); paint(); }
+      if (data && (data.status !== st.ride.status || data.pay_status !== st.ride.pay_status)) { const moved = data.status !== st.ride.status; st.ride = data; if (moved) toast(STATUS_LABEL[data.status]); paint(); }
       refreshParty();
     }, 8000);
     onCleanup(() => clearInterval(partyIv));
@@ -388,8 +449,8 @@ async function renderRider() {
     const r = st.ride, idx = ['requested', 'accepted', 'arrived', 'in_progress', 'completed'].indexOf(r.status);
     if (r.status === 'completed') {
       el.innerHTML = `<h2>You've arrived</h2>
-        <div class="fare" style="margin:14px 0"><div><div class="lbl">Total to pay</div><div class="sub">Cash to your driver</div></div><div class="price">${money(r.final_fare)}</div></div>
-        <div class="secure">${I.shield}<div><b>Pay your driver ${money(r.final_fare)} in cash</b><div class="small" style="margin-top:2px">This is the price you agreed before the trip. Ask for change if needed.</div></div></div>
+        <div class="fare" style="margin:14px 0"><div><div class="lbl">Trip paid</div><div class="sub">${paidHow(r)}</div></div><div class="price">✓ ${money(r.final_fare ?? r.est_fare)}</div></div>
+        ${st.changes.map(changeCard).join('')}
         <div style="margin-top:8px"><div class="kv"><span>Distance</span><b>${Number(r.est_distance_km).toFixed(1)} km</b></div>
         <div class="kv"><span>Driver</span><b>${esc(party?.driver_name || '')}</b></div></div>
         <p class="small" style="margin-top:14px;font-weight:800">Rate your driver</p>
@@ -397,6 +458,7 @@ async function renderRider() {
         <button class="btn block" style="margin-top:16px" id="done">Continue</button>`;
       $$('[data-star]', el).forEach((b) => (b.onclick = async () => { await sb.rpc('rate_ride', { p_ride_id: r.id, p_rating: +b.dataset.star }); st.ride.rider_rating = +b.dataset.star; paint(); toast('Thanks for rating!'); }));
       $('#done', el).onclick = resetBooking;
+      bindChange(el, loadChanges);
       return;
     }
     if (r.status === 'cancelled') {
@@ -419,10 +481,12 @@ async function renderRider() {
         <div class="kv"><span>Drop-off</span><b>${esc(r.dropoff_address)}</b></div>
         ${r.for_name ? `<div class="kv"><span>Riding</span><b>${esc(r.for_name)} · ${esc(r.for_phone || '')}</b></div>` : ''}
         <div class="kv"><span>Passengers</span><b>${r.passengers || 1}</b></div>
-        <div class="kv"><span>Price (cash)</span><b>${money(r.est_fare)}</b></div>
+        <div class="kv"><span>Price</span><b>${money(r.est_fare)}</b></div>
       </div>
+      ${payPanel(r)}
+      ${st.changes.map(changeCard).join('')}
       <a class="btn wa block" style="margin-top:14px" target="_blank" rel="noopener" href="${waLink(r.for_phone || '', r.for_name
-        ? `Hi ${r.for_name}, I've booked you an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. Pay the driver ${money(r.est_fare)} cash. Track your driver live here: ${tripLink(r.share_token)}`
+        ? `Hi ${r.for_name}, I've booked you an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. ${r.payment_method === 'cash' ? `Pay the driver ${money(r.est_fare - (r.wallet_applied || 0))} cash at pickup. ` : 'It is already paid. '}Track your driver live here: ${tripLink(r.share_token)}`
         : `I'm on an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. Follow my trip live: ${tripLink(r.share_token)}`)}">${I.wa}Share trip on WhatsApp</a>
       ${r.status === 'requested' && Date.now() - new Date(r.requested_at) > 3 * 60000 ? `<div class="wait-card">
         <b>Waiting too long?</b>
@@ -433,6 +497,10 @@ async function renderRider() {
       ${r.status === 'requested' ? `<div style="margin-top:12px">${notifyCard('We\'ll tell you the moment a driver accepts, even if you leave the app.')}</div>` : ''}
       ${r.status !== 'in_progress' ? '<button class="btn ghost block" style="margin-top:14px" id="cancel">Cancel ride</button>' : ''}`;
     bindNotify(el, paint);
+    bindChange(el, loadChanges);
+    $('#payCard', el) && ($('#payCard', el).onclick = (ev) => payByCard(r.id, ev.target));
+    $('#payCheck', el) && ($('#payCheck', el).onclick = async (ev) => { ev.target.disabled = true; const { data } = await yocoCall({ action: 'verify', ride_id: r.id }); if (data?.pay_status) Object.assign(st.ride, data); toast(data?.pay_status === 'paid' ? 'Payment received — thank you!' : 'Not paid yet. If you were charged, it can take a minute to show.', data?.pay_status !== 'paid'); paint(); });
+    $('#toCash', el) && ($('#toCash', el).onclick = async () => { const { data, error } = await sb.rpc('switch_to_cash', { p_ride_id: r.id }); if (error) return toast(errMsg(error), true); st.ride = data; toast('Switched to cash — pay your driver at pickup'); paint(); });
     $('#cancel', el) && ($('#cancel', el).onclick = async () => {
       const reason = await askCancelReason('rider');
       if (!reason) return;
@@ -444,7 +512,8 @@ async function renderRider() {
   const resetBooking = () => {
     if (rideChan) sb.removeChannel(rideChan); rideChan = null; clearInterval(partyIv);
     if (driverMarker) { driverMarker.remove(); driverMarker = null; }
-    Object.assign(st, { ride: null, pickup: null, dropoff: null, quote: null, tab: 'book', forOther: false, forName: '', forPhone: '', note: '', outside: false }); party = null;
+    Object.assign(st, { ride: null, pickup: null, dropoff: null, quote: null, tab: 'book', forOther: false, forName: '', forPhone: '', note: '', outside: false, changes: [] }); party = null;
+    loadWallet().then(() => !st.ride && paint());
     draw(); paint(); loadCars(); useMyLocation(true); loadFreq(true);
   };
   const paintHistory = async (el) => {
@@ -454,7 +523,8 @@ async function renderRider() {
     $('#hl').innerHTML = (data || []).length ? data.map((r) => `
       <div class="req"><div class="row between"><b>${when(r.requested_at)}</b><span class="pill ${STATUS_PILL[r.status]}">${r.status.replace('_', ' ')}</span></div>
       <div class="small muted" style="margin-top:6px">${esc(r.pickup_address)} → ${esc(r.dropoff_address)}</div>
-      <div style="margin-top:6px;font-weight:600">${money(r.final_fare ?? r.est_fare)}</div>
+      <div style="margin-top:6px;font-weight:600">${money(r.final_fare ?? r.est_fare)}${payBadge(r)}</div>
+
       ${r.status === 'cancelled' && r.cancel_reason ? `<div class="tiny muted" style="margin-top:4px">Cancelled: ${esc(r.cancel_reason)}</div>` : ''}</div>`).join('') : '<p class="muted">No trips yet.</p>';
   };
 
@@ -462,6 +532,15 @@ async function renderRider() {
   const { data: active } = await sb.from('rides').select('*').eq('rider_id', S.profile.id).in('status', ACTIVE).order('requested_at', { ascending: false }).limit(1);
   allPlaces().catch(() => {}); // warm up the place list for instant search
   loadFreq();
+  cardsOn().then((on) => { if (!on && st.pay === 'card') st.pay = 'cash'; if (!st.ride) paint(); });
+  loadWallet().then(() => !st.ride && paint());
+  loadChanges();
+  if (S.payReturn) { // back from Yoco's payment page
+    const pr = S.payReturn; S.payReturn = null;
+    const { data: v } = await yocoCall({ action: 'verify', ride_id: pr.ride });
+    toast(v?.pay_status === 'paid' ? 'Payment received — your driver can start the trip' : pr.result === 'success' ? 'Payment is being confirmed… tap "check again" in a moment.' : 'Payment not completed. Try again, or switch to cash.', v?.pay_status !== 'paid');
+    if (active?.[0]?.id === pr.ride && v?.pay_status) Object.assign(active[0], v);
+  }
   if (active?.[0]) setRide(active[0]); else { paint(); useMyLocation(true); }
   loadCars();
 }

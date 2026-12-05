@@ -151,4 +151,35 @@ In Supabase: *Authentication → Sign In / Providers → Email* → turn off **C
 - Tapping a shop, school or clinic icon offers "Pickup here" / "Go here".
 - Optional note for the driver ("green gate opposite the clinic") is added to the pickup address.
 - Frequent spots (v19): ⭐ the rider's own places (2+ trips, from their history) and 🔥 Sterkspruit-wide spots (2+ trips in 120 days, `frequent_spots()` in the database). Shown as one-tap chips on the booking card and at the top of search.
-"# Umdriveni" 
+
+## Fares counted from Sterkspruit town (v21)
+The driver always sets off from Sterkspruit town (the service-area centre in Admin → Settings), so the price covers
+town → pickup → drop-off: `fare_quote(approach km + trip km, approach min + trip min)`.
+Pickups within 300 m of the centre have no approach part. The app sends the road distance for both legs; the database
+(`request_ride`, migration 6) never charges less than the straight line and stores `approach_km` / `approach_min` on each ride.
+
+## Card payments with Yoco (v22)
+Riders choose **Card** or **Cash** when booking. Card riders pay the final fare on Yoco's secure checkout page when the trip ends.
+- Edge function `yoco` (JWT): `status`, `setup` (admin: registers the webhook and stores its secret), `checkout`, `verify`.
+- Edge function `yoco-webhook` (no JWT, Standard Webhooks signature check): marks rides `pay_status = 'paid'`.
+- Migration 7 adds `pay_status`, `paid_at`, `paid_amount`, `yoco_checkout_id` to rides and the server-only `payment_config` table.
+- Switch on: Supabase → Edge Functions → Secrets → `YOCO_SECRET_KEY` = your Yoco secret key, then Admin → Settings → Connect Yoco.
+- Card money lands in the Umdriveni Yoco account; Admin → Overview shows what you owe each driver for card trips against what they owe you for cash trips.
+
+## v23: upfront payment, wallet, ratings, rider photos, driver applications
+- **18+ riders:** the Register form asks for date of birth; the `register` edge function refuses anyone under 18.
+- **Rider photo:** riders must add a face photo before booking (shown to drivers at pickup and on ride requests).
+- **Slide to accept:** the rider slides "Slide to accept R…" to book. `request_ride` needs `p_accept_fare` and refuses if the price changed.
+- **Pay upfront at pickup:** the driver can't start the trip until it's paid. Card: rider pays on Yoco once a driver accepts (or switches to cash). Cash: the driver enters the cash received and taps Start (`start_trip`). The fare is fixed (no slow-trip top-up).
+- **Wallet (`wallet_tx`):** if the driver has no change, the change goes to the rider's wallet as *pending*; the rider confirms it (or disputes it → Admin → Wallets). Riders can pay from the wallet when booking; wallet money comes back if a ride is cancelled before it starts, and a card payment for a cancelled ride goes to the wallet.
+  Limits (Admin → Rates & settings): most change per trip (default R100) and per driver per day (default R300).
+  Settling up (Admin → Overview): driver hands over *cash kept − driver earnings*. Change a driver put in a wallet is part of the cash they kept, so they pay it in; the driver who later carries that rider gets their full earnings.
+- **Drivers rate riders** (after a trip, or after a no-show) and see each rider's rating, trips and no-shows before accepting.
+- **Apply to drive:** public page at `/apply` → `driver-apply` edge function → `driver_applications` table + private `driver-applications` bucket. Admin → Driver applications lists them with document downloads, status and notes, and "Create driver login" once approved. Applicants must be 21+.
+- Terms page redesigned with icons; terms version bumped to 2026-12-05 (everyone accepts once more).
+
+## Zi Kipani posters (v24)
+- Admin → **Zi Kipani posters**: upload a poster, pick a venue (adds "Get a ride there"), set start/end, optional WhatsApp/link button, audience.
+- Each poster pops up **once** per person after sign-in (`next_popup`); it's recorded as seen the moment it shows (`promo_views`), so closing it means it never pops up again.
+- While running, posters are listed under **Zi Kipani around you** (rider booking screen + menu). Numbers per poster: seen, closed, Get a ride taps, button taps.
+- Migration 9: `promos`, `promo_views`, `promo_seen()`, `next_popup()`, `promo_stats()`, admin upload policy for `umdriveni/promos/`.

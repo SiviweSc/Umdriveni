@@ -244,3 +244,101 @@ img.avatar.photo{object-fit:cover;background:var(--line-2)}
 .umd-pop .leaflet-popup-content-wrapper{border-radius:16px;box-shadow:0 6px 22px rgba(0,0,0,.2)}
 .umd-pop .leaflet-popup-content{margin:12px 14px;font:inherit;min-width:190px}
 .poi-pop b{font-size:14px}
+
+/* ---------- v23: slide to accept, upfront payment, wallet, rider photo, apply to drive */
+.grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+@media (max-width:760px){.grid3{grid-template-columns:1fr}}
+.chips button.on{border-color:var(--green);background:var(--green-soft);color:var(--green-ink)}
+.slider{--p:0;position:relative;height:62px;border-radius:999px;background:var(--green);overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;outline-offset:3px}
+.slider::before{content:"";position:absolute;inset:0;width:calc(var(--p) * 100%);background:var(--green-2)}
+.slider-text{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-left:56px;color:#fff;font-weight:800;font-size:16px;opacity:calc(1 - var(--p) * 1.3)}
+.slider-knob{position:absolute;left:4px;top:4px;width:54px;height:54px;border-radius:50%;background:#fff;color:var(--green);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.18);cursor:grab;touch-action:none}
+.slider-knob:active{cursor:grabbing}
+.slider.done .slider-text{opacity:1}
+.slider.done .slider-text::after{content:"Requesting…"}
+.slider.done .slider-text{font-size:0}
+.slider.done .slider-text::after{font-size:16px}
+.pay-panel{display:flex;gap:12px;align-items:flex-start;margin-top:14px;padding:14px;border-radius:var(--r-sm);background:var(--paper);border:1.5px solid var(--line)}
+.pay-panel > svg{width:26px;height:26px;flex:none;color:var(--green)}
+.pay-panel.due{background:var(--amber-soft);border-color:#ecd39a;display:block}
+.pay-panel.due > .row > svg,.pay-panel.due > svg{width:26px;height:26px;flex:none;color:#8a5e0f}
+.pay-panel.due:not(:has(.row)){display:flex}
+.pay-panel.ok{background:var(--green-soft);border-color:#c5dccd;color:var(--green-ink)}
+.pay-panel .small{margin-top:2px}
+.cash-row{display:flex;align-items:center;gap:6px;margin-top:6px}
+.cash-row .r{font-weight:800;font-size:18px}
+.cash-row .input{max-width:140px;font-size:18px;font-weight:800}
+.wallet-use{display:flex;align-items:center;gap:10px;margin-top:10px;padding:12px;border:1.5px solid var(--line);border-radius:12px;cursor:pointer;background:#fff}
+.wallet-use input{width:20px;height:20px;accent-color:var(--green)}
+.wallet-use .grow{display:flex;flex-direction:column}
+.wallet-hero{margin-top:12px;padding:18px;border-radius:var(--r-sm);background:var(--green);color:#fff}
+.wallet-hero .n{font-size:32px;font-weight:800;line-height:1.1}
+.wallet-hero .tiny{opacity:.85}
+.change-card{margin-top:12px;padding:14px;border-radius:var(--r-sm);background:var(--amber-soft);border:1.5px solid #ecd39a}
+.change-card .ic svg{width:24px;height:24px;color:#8a5e0f}
+.photo-pick{display:flex;flex-direction:column;align-items:center;padding:18px;border:2px dashed var(--line);border-radius:var(--r);cursor:pointer;background:var(--paper)}
+.tips{margin:14px 0 16px;padding-left:18px}
+/* apply to drive */
+.apply{min-height:100%;overflow:auto;background:var(--bg)}
+body:has(.apply){position:static;overflow:auto}
+.apply-head{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;max-width:860px;margin:0 auto}
+.apply-head .mark.sm{width:34px;height:34px}
+.apply-hero{max-width:860px;margin:0 auto;padding:10px 20px 6px}
+.apply-hero h1{font-size:34px;line-height:1.1;margin:8px 0 10px}
+.apply-hero p{font-size:16px;color:var(--ink-2);margin:0}
+.apply-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin-top:18px}
+.apply-steps span{background:#fff;border-radius:var(--r-sm);padding:12px;font-size:13px;font-weight:700;box-shadow:var(--shadow)}
+.apply-steps b{display:flex;width:26px;height:26px;border-radius:50%;background:var(--green);color:#fff;align-items:center;justify-content:center;margin-bottom:6px}
+@media (max-width:620px){.apply-steps{grid-template-columns:1fr 1fr}}
+.apply-form,.apply-done{max-width:860px;margin:18px auto 30px;background:#fff;border-radius:var(--r);padding:22px 20px;box-shadow:var(--shadow)}
+.apply-form h3{font-size:18px;margin:22px 0 12px;padding-top:16px;border-top:1px solid var(--line-2)}
+.apply-form h3:first-of-type{margin-top:0;padding-top:0;border:0}
+.apply-form textarea.input{resize:vertical;min-height:80px}
+.apply-form .grid2{gap:0 12px}
+@media (max-width:620px){.apply-form .grid2{grid-template-columns:1fr}}
+.hp{position:absolute;left:-9999px;width:1px;height:1px;opacity:0}
+.yn{display:flex;gap:8px}
+.yn label{flex:1;cursor:pointer}
+.yn input{position:absolute;opacity:0}
+.yn span{display:block;text-align:center;padding:11px;border:1.5px solid var(--line);border-radius:12px;font-weight:700}
+.yn input:checked + span{border-color:var(--green);background:var(--green-soft);color:var(--green-ink)}
+.yn input:focus-visible + span{outline:2px solid var(--green)}
+.check{display:flex;gap:10px;align-items:flex-start;margin-top:10px;font-size:14px;cursor:pointer}
+.check input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--green)}
+.upload{display:flex;align-items:center;gap:12px;padding:12px 14px;border:1.5px dashed var(--line);border-radius:14px;cursor:pointer;background:var(--paper);position:relative}
+.upload .ic svg{width:26px;height:26px;color:var(--green)}
+.upload .grow{display:flex;flex-direction:column}
+.upload .fname{color:var(--green);font-weight:700}
+.upload input[type=file]{position:absolute;opacity:0;width:1px;height:1px}
+.upload:focus-within{border-color:var(--green)}
+.apply-done{text-align:center}
+.apply-done svg{width:56px;height:56px;color:var(--green)}
+.apply-done p{color:var(--ink-2);margin:0 0 18px}
+.app-card .grid3 > div{background:var(--paper);border-radius:10px;padding:8px 10px}
+.app-card .chips button svg{width:15px;height:15px;vertical-align:-3px}
+
+/* ---------- Zi Kipani posters */
+.promo-pop{align-items:center;justify-content:center;padding:18px}
+.promo-card{position:relative;width:min(420px,100%);max-height:calc(100dvh - 36px);overflow:auto;background:#fff;border-radius:22px;box-shadow:0 24px 60px rgba(0,0,0,.35);animation:pop .25s ease-out}
+@keyframes pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}
+.promo-card img{display:block;width:100%;height:auto}
+.promo-x{position:absolute;top:10px;right:10px;width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:18px;cursor:pointer;z-index:2}
+.promo-tag{position:absolute;top:14px;left:12px;background:var(--green);color:#fff;font-size:12px;font-weight:800;padding:6px 11px;border-radius:999px;z-index:2}
+.promo-body{padding:14px 16px 16px}
+.promo-body > b{font-size:17px}
+.promo-actions{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.promo-actions .btn{display:flex;align-items:center;justify-content:center;gap:8px;text-decoration:none}
+.promo-actions .btn svg{width:20px;height:20px}
+.zk-chip{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;padding:10px 12px;border:0;border-radius:16px;background:linear-gradient(90deg,#1b1310,#3a2714);color:#f6dfa8;text-align:left;cursor:pointer;font:inherit}
+.zk-chip .grow{display:flex;flex-direction:column;min-width:0}
+.zk-chip .tiny{opacity:.85;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#fff}
+.zk-chip .zk-thumb{width:44px;height:54px;flex:none;border-radius:8px;background-size:cover;background-position:center}
+.zk-chip .go{font-size:26px;line-height:1}
+.zk-card{display:flex;gap:12px;padding:10px;border:1.5px solid var(--line);border-radius:16px;background:#fff}
+.zk-card img{width:96px;height:136px;object-fit:cover;border-radius:10px;flex:none;cursor:zoom-in}
+.zk-body{display:flex;flex-direction:column;gap:2px;min-width:0;flex:1}
+.zk-body .promo-actions{margin-top:8px}
+.zk-body .promo-actions .btn{padding:10px 12px;font-size:13px}
+.menu.zk{max-height:88dvh;overflow:auto}
+.promo-row{display:flex;gap:14px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line-2)}
+.promo-row img{width:64px;height:90px;object-fit:cover;border-radius:8px}

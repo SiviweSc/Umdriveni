@@ -77,7 +77,7 @@ async function renderTrip(token) {
 // =====================================================================
 //  ADMIN: PLACES — Umdriveni's own list of Sterkspruit shops, plazas, clinics…
 // =====================================================================
-const PLACE_TYPES = ['Shopping centre', 'Shop', 'Takeaway', 'Restaurant / café', 'Supermarket', 'Clinic / hospital', 'School', 'Church', 'Government office', 'Bank / ATM', 'Taxi rank', 'Filling station', 'Village / area', 'Other'];
+const PLACE_TYPES = ['Shopping centre', 'Shop', 'Takeaway', 'Restaurant / café', 'Supermarket', 'Clinic / hospital', 'Pharmacy', 'School', 'Church', 'Government office', 'Bank / ATM', 'Taxi rank', 'Filling station', 'Car wash / garage', 'Hotel / guest house', 'Business', 'Village / area', 'Other'];
 async function adminPlaces(m) {
   const list = await getPlaces(true).then(() => sb.from('places').select('*').order('name')).then((r) => r.data || []);
   let pin = null, editId = null;

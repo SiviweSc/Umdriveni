@@ -26,6 +26,9 @@ const I = {
   phone: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg>`,
   chat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5Z"/></svg>`,
   shield: `<svg viewBox="0 0 32 32" fill="none"><path d="M16 3 5 7v8c0 7 4.7 12 11 14 6.3-2 11-7 11-14V7L16 3Z" fill="currentColor" opacity=".18" stroke="currentColor" stroke-width="2"/><path d="m11 16 3.5 3.5L21 13" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  party: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4.5-12 7.5 7.5L4 20Z"/><path d="M14 4v.01M19 9v.01M20 3l-2 2M13 9c1-2 3-3 5-3"/></svg>`,
+  doc: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>`,
+  wallet: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h12v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2Z"/><circle cx="16.5" cy="14.5" r="1.3" fill="currentColor"/></svg>`,
   trips: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="6" r="2.5"/><path d="M8.5 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.5"/></svg>`,
   admin: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg>`,
   wa: `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.2-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.7 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.2-.2-.5-.3Z"/></svg>`,
@@ -83,10 +86,40 @@ function distKm(a, b) {
   return 2 * R * Math.asin(Math.sqrt(x));
 }
 function inArea(p) { const s = S.settings; return distKm({ lat: s.center_lat, lng: s.center_lng }, p) <= Number(s.radius_km); }
+// The driver always sets off from Sterkspruit town, so the price covers town → pickup → drop-off.
+const townPoint = () => ({ lat: +S.settings.center_lat, lng: +S.settings.center_lng });
+async function priceTrip(a, b) {
+  const near = distKm(townPoint(), a) < 0.3;
+  const [q, ap] = await Promise.all([route(a, b), near ? Promise.resolve({ km: 0, min: 0 }) : route(townPoint(), a)]);
+  q.approachKm = ap.km; q.approachMin = ap.min;
+  q.fare = fareQuote(q.km + ap.km, q.min + ap.min);
+  return q;
+}
 function fareQuote(km, min) {
   const s = S.settings;
   return Math.round(Math.max(+s.min_fare, +s.base_fare + s.per_km * km + s.per_min * min) + +s.booking_fee);
 }
+
+// ---------- card payments (Yoco Checkout, via the "yoco" edge function)
+async function yocoCall(body) {
+  const { data, error } = await sb.functions.invoke('yoco', { body });
+  let msg = data?.error;
+  if (error && !msg) { try { msg = (await error.context.json()).error; } catch { msg = errMsg(error); } }
+  return { data, msg };
+}
+async function cardsOn(force) {
+  if (S.cards != null && !force) return S.cards;
+  const { data } = await yocoCall({ action: 'status' });
+  return (S.cards = !!data?.connected);
+}
+async function payByCard(rideId, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = 'Opening secure payment…'; }
+  const { data, msg } = await yocoCall({ action: 'checkout', ride_id: rideId });
+  if (msg || !data?.redirectUrl) { if (btn) { btn.disabled = false; btn.textContent = 'Pay by card'; } return toast(msg || 'Could not open the payment page', true); }
+  location.href = data.redirectUrl; // Yoco's secure page; it sends the rider back to Umdriveni afterwards
+}
+const payBadge = (r) => r.payment_method !== 'card' ? '' : r.pay_status === 'paid'
+  ? '<span class="pill green" style="margin-left:6px">✓ Paid by card</span>' : '<span class="pill" style="margin-left:6px">Card · not paid yet</span>';
 
 // ---------- maps
 function makeMap(el, opts = {}) {
@@ -260,7 +293,7 @@ const POI_TYPES = [
   [(t) => t.amenity === 'place_of_worship', 'Church', '⛪', 16],
   [(t) => !!t.shop, 'Shop', '🛍️', 16],
 ];
-const PLACE_ICON = { 'Hospital': '🏥', 'Clinic / hospital': '🏥', 'Clinic': '🩺', 'School': '🏫', 'Shopping centre': '🛍️', 'Shop': '🛍️', 'Takeaway': '🍗', 'Restaurant / café': '🍽️', 'Supermarket': '🛒', 'Church': '⛪', 'Government office': '🏛️', 'Bank / ATM': '🏦', 'Taxi rank': '🚕', 'Filling station': '⛽', 'Village / area': '🏘️', 'Pharmacy': '💊', 'Police station': '👮', 'Post office': '📮' };
+const PLACE_ICON = { 'Hospital': '🏥', 'Clinic / hospital': '🏥', 'Clinic': '🩺', 'School': '🏫', 'Shopping centre': '🛍️', 'Shop': '🛍️', 'Takeaway': '🍗', 'Restaurant / café': '🍽️', 'Supermarket': '🛒', 'Church': '⛪', 'Government office': '🏛️', 'Bank / ATM': '🏦', 'Taxi rank': '🚕', 'Filling station': '⛽', 'Village / area': '🏘️', 'Pharmacy': '💊', 'Police station': '👮', 'Post office': '📮', 'Hotel / guest house': '🏨', 'Car wash / garage': '🔧', 'Business': '🏢', 'Other': '📍' };
 let poiCache = null;
 async function getPOIs() {
   if (poiCache) return poiCache;
@@ -341,7 +374,7 @@ function askCancelReason(who = 'rider') {
 }
 
 // ---------- Terms acceptance
-const TERMS_VERSION = '2026-12-04';
+const TERMS_VERSION = '2026-12-05';
 
 // Place search inside Sterkspruit. Local places answer instantly; OpenStreetMap / Google results come after.
 async function searchLocal(q) {
@@ -455,3 +488,150 @@ function notifyCard(text) {
 }
 function bindNotify(root, after) { $$('[data-notify]', root).forEach((b) => (b.onclick = async () => { await enableNotifications(); after && after(); })); }
 
+
+
+// ---------- age (riders 18+, drivers 21+)
+function adultMaxDate(years) { const d = new Date(); d.setFullYear(d.getFullYear() - years); return d.toISOString().slice(0, 10); }
+function ageFrom(iso) {
+  const d = new Date(iso + 'T00:00:00'), t = new Date();
+  let a = t.getFullYear() - d.getFullYear();
+  if (t.getMonth() < d.getMonth() || (t.getMonth() === d.getMonth() && t.getDate() < d.getDate())) a--;
+  return a;
+}
+
+// ---------- Umdriveni wallet (change from cash trips, refunds)
+async function loadWallet() {
+  const { data } = await sb.rpc('my_wallet');
+  S.wallet = data?.[0] ? { balance: +data[0].balance, pending: +data[0].pending } : { balance: 0, pending: 0 };
+  return S.wallet;
+}
+async function pendingChange() {
+  const { data } = await sb.from('wallet_tx').select('*').eq('user_id', S.profile.id).eq('status', 'pending').eq('kind', 'change_credit').order('created_at', { ascending: false }).limit(3);
+  return data || [];
+}
+// the rider confirms change a driver added to their wallet
+function changeCard(tx) {
+  return `<div class="change-card" data-tx="${tx.id}">
+    <div class="row" style="gap:12px;align-items:flex-start"><span class="ic">${I.wallet}</span>
+      <div class="grow"><b>${money2(tx.amount)} change for your wallet</b>
+        <div class="small" style="margin-top:2px">${esc(tx.note || '')}. Is that right?</div></div></div>
+    <div class="grid2" style="margin-top:10px"><button class="btn sm green" data-chg="yes">Yes, add it</button><button class="btn sm ghost" data-chg="no">That's not right</button></div>
+  </div>`;
+}
+function bindChange(root, after) {
+  $$('[data-tx]', root).forEach((card) => $$('[data-chg]', card).forEach((b) => (b.onclick = async () => {
+    const ok = b.dataset.chg === 'yes';
+    const { error } = await sb.rpc('confirm_change', { p_tx_id: card.dataset.tx, p_ok: ok });
+    if (error) return toast(errMsg(error), true);
+    toast(ok ? 'Added to your Umdriveni wallet' : 'Thanks — the Umdriveni office will look into it');
+    await loadWallet(); after && after();
+  })));
+}
+async function openWallet() {
+  await loadWallet();
+  const { data: txs } = await sb.from('wallet_tx').select('*').or(`user_id.eq.${S.profile.id}`).order('created_at', { ascending: false }).limit(30);
+  const pend = (txs || []).filter((t) => t.status === 'pending' && t.kind === 'change_credit');
+  const label = { change_credit: 'Change from a cash trip', ride_payment: 'Paid for a trip', refund: 'Refund', admin_adjust: 'From the Umdriveni office' };
+  const o = document.createElement('div');
+  o.className = 'overlay';
+  o.innerHTML = `<div class="menu">
+    <div class="row between"><h3 style="font-size:20px">Umdriveni wallet</h3><button class="circle green" id="wx" aria-label="Close" style="width:38px;height:38px">✕</button></div>
+    <div class="wallet-hero"><div class="tiny">Balance</div><div class="n">${money2(S.wallet.balance)}</div>
+      ${S.wallet.pending > 0 ? `<div class="tiny">${money2(S.wallet.pending)} waiting for you to confirm</div>` : ''}</div>
+    <p class="small muted" style="margin:10px 2px">When a driver has no change for your cash, the change goes here. It's used automatically on your next trip — you choose when you book.</p>
+    ${pend.map(changeCard).join('')}
+    <div class="stack" style="margin-top:10px">${(txs || []).map((t) => `<div class="kv"><span>${esc(label[t.kind] || t.kind)}<div class="tiny muted">${when(t.created_at)}${t.status !== 'confirmed' ? ' · ' + t.status : ''}</div></span><b style="color:${t.amount < 0 ? 'var(--ink)' : 'var(--green)'}">${t.amount < 0 ? '−' : '+'}${money2(Math.abs(t.amount))}</b></div>`).join('') || '<p class="muted small">No wallet activity yet.</p>'}</div>
+  </div>`;
+  o.onclick = (e) => { if (e.target === o) o.remove(); };
+  document.body.appendChild(o);
+  $('#wx', o).onclick = () => o.remove();
+  bindChange(o, () => { o.remove(); openWallet(); });
+}
+
+// ---------- slide to accept (the rider accepts the fare before a driver is sent)
+function slideToAccept(el, text, onDone) {
+  el.innerHTML = `<div class="slider" role="slider" aria-label="${esc(text)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+    <span class="slider-text">${esc(text)}</span><span class="slider-knob"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></span></div>`;
+  const track = $('.slider', el), knob = $('.slider-knob', el);
+  let x0 = null, max = 0, x = 0, done = false;
+  const set = (v) => { x = Math.max(0, Math.min(max, v)); knob.style.transform = `translateX(${x}px)`; track.style.setProperty('--p', max ? x / max : 0); track.setAttribute('aria-valuenow', Math.round(max ? (x / max) * 100 : 0)); };
+  const finish = () => { done = true; track.classList.add('done'); set(max); onDone(() => { done = false; track.classList.remove('done'); set(0); }); };
+  knob.onpointerdown = (e) => { if (done) return; max = track.clientWidth - knob.offsetWidth - 8; x0 = e.clientX - x; knob.setPointerCapture(e.pointerId); };
+  knob.onpointermove = (e) => { if (x0 !== null) set(e.clientX - x0); };
+  knob.onpointerup = knob.onpointercancel = () => { if (x0 === null) return; x0 = null; if (x >= max * 0.9) finish(); else set(0); };
+  track.onkeydown = (e) => { if (!done && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); max = track.clientWidth - knob.offsetWidth - 8; finish(); } };
+}
+
+
+// ---------- Zi Kipani: event posters / adverts (pop-up once per person, then listed under "Zi Kipani around you")
+const promoImg = (u) => (/^https?:\/\//.test(u) ? u : new URL(u, location.origin + '/').href);
+const promoWhen = (p) => p.ends_at ? `Until ${new Date(p.ends_at).toLocaleString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
+async function loadPromos() {
+  const { data } = await sb.from('promos').select('*').order('sort', { ascending: false }).order('created_at', { ascending: false });
+  S.promos = (data || []).filter((p) => p.audience === 'all' || p.audience === S.profile?.role);
+  document.dispatchEvent(new CustomEvent('umd:promos'));
+  return S.promos;
+}
+function promoAct(p, action) {
+  sb.rpc('promo_seen', { p_promo: p.id, p_action: action }).then(() => {}, () => {});
+  try { localStorage.setItem('umd_promo_' + p.id, '1'); } catch {}
+}
+function promoRide(p) {
+  promoAct(p, 'ride');
+  if (S.view !== 'rider') { S.view = 'rider'; route_().then(() => setTimeout(() => document.dispatchEvent(new CustomEvent('umd:goto', { detail: p })), 1500)); return; }
+  document.dispatchEvent(new CustomEvent('umd:goto', { detail: p }));
+}
+function promoButtons(p) {
+  return `<div class="promo-actions">
+    ${p.lat != null && S.profile?.role !== 'driver' ? `<button class="btn" data-pride>${I.car}Get a ride there</button>` : ''}
+    ${p.cta_url ? `<a class="btn ghost" data-plink href="${esc(p.cta_url)}" target="_blank" rel="noopener">${/wa\.me|whatsapp/i.test(p.cta_url) ? I.wa : ''}${esc(p.cta_label || 'More info')}</a>` : ''}
+  </div>`;
+}
+// shows the newest poster this person hasn't seen yet — once only, even if they just close it
+async function showPopupPromo() {
+  if (S.popupChecked || !S.profile || S.profile.role === 'admin') return;
+  S.popupChecked = true;
+  const { data } = await sb.rpc('next_popup');
+  const p = data?.[0];
+  if (!p) return;
+  try { if (localStorage.getItem('umd_promo_' + p.id)) { promoAct(p, 'seen'); return; } } catch {}
+  promoAct(p, 'seen'); // counts as shown straight away, so it never pops up again
+  const o = document.createElement('div');
+  o.className = 'overlay promo-pop';
+  o.innerHTML = `<div class="promo-card" role="dialog" aria-modal="true" aria-label="${esc(p.title)}">
+    <button class="promo-x" aria-label="Close">✕</button>
+    <div class="promo-tag">Zi Kipani · around you</div>
+    <img src="${esc(promoImg(p.image_url))}" alt="${esc(p.title)}">
+    <div class="promo-body"><b>${esc(p.title)}</b>${p.subtitle ? `<div class="small muted">${esc(p.subtitle)}</div>` : ''}${promoButtons(p)}</div>
+  </div>`;
+  const close = (action = 'closed') => { promoAct(p, action); o.remove(); };
+  o.onclick = (e) => { if (e.target === o) close(); };
+  $('.promo-x', o).onclick = () => close();
+  $('[data-pride]', o) && ($('[data-pride]', o).onclick = () => { o.remove(); promoRide(p); });
+  $('[data-plink]', o) && ($('[data-plink]', o).onclick = () => close('link'));
+  document.body.appendChild(o);
+}
+async function openZiKipani() {
+  const list = S.promos || (await loadPromos());
+  const o = document.createElement('div');
+  o.className = 'overlay';
+  o.innerHTML = `<div class="menu zk">
+    <div class="row between"><div><h3 style="font-size:22px">Zi Kipani 🎉</h3><div class="small muted">What's happening around you — tap Get a ride there</div></div><button class="circle green" id="zkx" aria-label="Close" style="width:38px;height:38px">✕</button></div>
+    <div class="stack" style="margin-top:14px">${list.map((p) => `<div class="zk-card" data-pid="${p.id}">
+        <img src="${esc(promoImg(p.image_url))}" alt="${esc(p.title)}" loading="lazy">
+        <div class="zk-body"><b>${esc(p.title)}</b>
+          ${p.venue_name ? `<div class="small">📍 ${esc(p.venue_name)}${S.me && p.lat != null ? ` · ${distKm(S.me, p).toFixed(1)} km` : ''}</div>` : ''}
+          ${p.subtitle ? `<div class="tiny muted">${esc(p.subtitle)}</div>` : ''}
+          ${promoWhen(p) ? `<div class="tiny muted">${promoWhen(p)}</div>` : ''}
+          ${promoButtons(p)}</div></div>`).join('') || '<p class="muted">Nothing on right now — check again soon.</p>'}</div>
+  </div>`;
+  o.onclick = (e) => { if (e.target === o) o.remove(); };
+  document.body.appendChild(o);
+  $('#zkx', o).onclick = () => o.remove();
+  $$('[data-pid]', o).forEach((c) => {
+    const p = list.find((x) => x.id === c.dataset.pid);
+    $('[data-pride]', c) && ($('[data-pride]', c).onclick = () => { o.remove(); promoRide(p); });
+    $('[data-plink]', c) && ($('[data-plink]', c).onclick = () => promoAct(p, 'link'));
+    $('img', c).onclick = () => { const v = document.createElement('div'); v.className = 'overlay promo-pop'; v.innerHTML = `<div class="promo-card"><button class="promo-x" aria-label="Close">✕</button><img src="${esc(promoImg(p.image_url))}" alt="${esc(p.title)}"></div>`; v.onclick = () => v.remove(); document.body.appendChild(v); };
+  });
+}

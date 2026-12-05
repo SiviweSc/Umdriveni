@@ -10,7 +10,7 @@
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#F7F5EF">
   <meta name="format-detection" content="telephone=no">
-  <link rel="canonical" href="https://umdriveniapp.vercel.app/">
+  <link rel="canonical" href="https://www.umdriveni.app/">
 
   <!-- link previews (WhatsApp, Facebook, X) -->
   <meta property="og:type" content="website">
@@ -61,8 +61,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="styles-1.css?v=19">
-  <link rel="stylesheet" href="styles-2.css?v=19">
+  <link rel="stylesheet" href="styles-1.css?v=24">
+  <link rel="stylesheet" href="styles-2.css?v=24">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script>
     // shared live-trip links are private: keep them out of search results
@@ -93,11 +93,11 @@
           load(`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(C.GOOGLE_MAPS_KEY)}&v=weekly&libraries=places,geocoding&loading=async&callback=__gmReady&region=ZA`).catch(no);
           setTimeout(() => no(new Error('Google Maps timeout')), 12000);
         });
-        await load('maps-google.js?v=19');
+        await load('maps-google.js?v=24');
       } catch (e) { console.warn('Google Maps unavailable, using OpenStreetMap', e); }
     }
     for (const f of ['app-1.js', 'app-2.js', 'app-3.js', 'app-4.js', 'app-5.js', 'app-6.js', 'app-7.js']) {
-      await load(f + '?v=19');
+      await load(f + '?v=24');
     }
   </script>
 </body>
