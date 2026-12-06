@@ -34,6 +34,10 @@ addEventListener('popstate', () => route_());
 async function route_() {
   runCleanup();
   const pp = new URLSearchParams(location.search);
+  if (/^test-/.test(pp.get('pay') || '')) { // back from an admin PayFast test payment
+    setTimeout(() => toast(pp.get('pay') === 'test-success' ? 'Test payment done. PayFast confirms it in a few seconds: see Rates & settings → Card payments (PayFast).' : 'Test payment cancelled.', pp.get('pay') !== 'test-success'), 1500);
+    history.replaceState(null, '', location.pathname);
+  }
   if (pp.get('pay') && pp.get('ride')) { S.payReturn = { ride: pp.get('ride'), result: pp.get('pay') }; history.replaceState(null, '', location.pathname); }
   const trip = new URLSearchParams(location.search).get('trip');
   if (trip) return renderTrip(trip); // shared live-trip page, no sign-in needed
@@ -56,7 +60,9 @@ async function route_() {
   if (profile.role !== 'admin' && profile.terms_version !== TERMS_VERSION) return renderTermsGate();
   if (/^\/partner\/?$/.test(location.pathname)) history.replaceState(null, '', '/');
   if (profile.role === 'rider' && !profile.avatar_url && !seen('umd_photo_skip_' + profile.id)) return renderPhotoGate();
-  if (profile.role === 'admin' && !isDesktop()) { S.view = null; return renderAdminMobile(); }
+  { const at = pp.get('admin'); // opened from the new dashboard (/admin) for a screen not moved over yet
+    if (at && ['admin', 'partner'].includes(profile.role)) { adminTab = at; S.view = 'admin'; S.partnerStarted = true; history.replaceState(null, '', '/'); if (profile.role === 'admin') return renderAdmin(); } }
+  if (profile.role === 'admin' && !isDesktop() && S.view !== 'admin') { S.view = null; return renderAdminMobile(); }
   if (profile.role === 'admin' && new URLSearchParams(location.search).get('alerts')) { adminTab = 'requests'; S.view = 'admin'; history.replaceState(null, '', location.pathname); }
   const def = profile.role === 'admin' ? 'admin' : profile.role === 'driver' ? 'driver' : 'rider';
   if (!S.view || (S.view === 'admin' && profile.role !== 'admin') || (S.view === 'driver' && profile.role !== 'driver')) S.view = def;
@@ -110,6 +116,7 @@ function openMenu() {
   items.push(['party', `Zi Kipani · what's on${S.promos?.length ? ` (${S.promos.length})` : ''}`, openZiKipani]);
   if (p.role !== 'admin') items.push(['wallet', `Umdriveni wallet${S.wallet ? ' · ' + money2(S.wallet.balance) : ''}`, openWallet]);
   if (p.role === 'rider') items.push(['car', 'Apply to drive', goApply]);
+  if (p.role !== 'admin') items.push(['wa', `WhatsApp Umdriveni · ${SUPPORT_WA_SHOW}`, () => window.open(helpLink(), '_blank', 'noopener')]);
   if (p.role === 'admin' && isDesktop()) items.push(['admin', S.view === 'admin' ? 'Request a ride' : 'Admin dashboard', () => { S.view = S.view === 'admin' ? 'rider' : 'admin'; route_(); }]);
   if (pushSupported || isIOS) items.push(['bell', notifOn() ? 'Notifications are on' : 'Turn on notifications', () => !notifOn() && enableNotifications()]);
   if (installPrompt) items.push(['download', 'Install Umdriveni app', async () => { installPrompt.prompt(); installPrompt = null; }]);
@@ -146,7 +153,7 @@ const isDesktop = () => innerWidth >= 900;
 const POWERED = 'Powered by <a href="https://umvemnyama.co.za" target="_blank" rel="noopener" class="pw">Umvemnyama Group</a>';
 const footer = () => `<footer class="site-foot">
   <span>© ${new Date().getFullYear()} Umdriveni · Sterkspruit · Aliwal North · ${POWERED}</span>
-  <span class="foot-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><button class="link desk" data-foot="driver">Driver sign in</button><button class="link desk" data-foot="admin">Admin</button></span>
+  <span class="foot-links"><a href="https://wa.me/27645309892" target="_blank" rel="noopener">WhatsApp ${SUPPORT_WA_SHOW}</a><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><button class="link desk" data-foot="driver">Driver sign in</button><button class="link desk" data-foot="admin">Admin</button></span>
 </footer>`;
 function bindFooter() {
   $$('[data-foot]').forEach((b) => (b.onclick = () => { seen('umd_welcomed', '1'); renderAuth('signin', b.dataset.foot); }));
@@ -534,6 +541,7 @@ function renderApply() {
     if (m) { btn.disabled = false; btn.textContent = 'Submit application'; return msg(m); }
     form.outerHTML = `<div class="apply-done">${I.shield}<h2>Thank you — we've got your application</h2>
       <p>We'll check your documents and criminal record. If your application is successful, we'll contact you on ${esc(fd.get('phone'))} to set up an <b>interview</b>.</p>
+      <p class="small muted">Questions? WhatsApp us on <a href="https://wa.me/27645309892" target="_blank" rel="noopener">${SUPPORT_WA_SHOW}</a>.</p>
       <a class="btn" href="/">Back to Umdriveni</a></div>`;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };

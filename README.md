@@ -1,3 +1,10 @@
+# Umdriveni
+
+> **From v27 this is a Next.js 16 + TypeScript project.** The rider and driver app still runs from
+> `public/` (index.html + app-1…7.js) while screens are rebuilt one at a time in `src/app`.
+> Deploy on Vercel as a **Next.js** project (`vercel.json` sets this). Locally: `npm ci`, then
+> `npm run dev` (http://localhost:3000), `npm test`, `npm run typecheck`, `npm run build`.
+
 # Umdriveni — rides in Sterkspruit
 
 A web app with three sides:
@@ -65,7 +72,7 @@ Remaining: host the folder (step 5), set the Site URL (step 4), register, and be
 - Requests nobody accepts are cancelled automatically after **12 minutes** (database timer, every minute). The rider is told no driver was available and gets a WhatsApp button to the office.
 - **Admin alerts:** every new request is sent as a phone notification to the admin (turn on notifications on the admin's Ride requests screen). Expired requests also alert the admin.
 - **Ride requests screen** (admin on a phone, and the first tab on a computer): each waiting request with a countdown, Call / WhatsApp the passenger, and for each free driver whose car fits: **WhatsApp** (ride details pre-filled) or **Assign** (gives the ride straight to that driver; rider and driver are notified).
-- Riders waiting more than 3 minutes see **"Waiting too long? WhatsApp Umdriveni"** (064 906 7374) with their ride details and live trip link pre-filled.
+- Riders waiting more than 3 minutes see **"Waiting too long? WhatsApp Umdriveni"** (064 530 9892) with their ride details and live trip link pre-filled.
 
 ## Update 5 (launch polish)
 
@@ -199,3 +206,25 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - **My earnings** tab for partners (owners see it as *Partner earnings*): their % of completed fares for today / 7 days / 30 days / this month / 12 months, by driver and by day.
 - **Rider photo is optional**: the photo screen has *Take a selfie*, *Choose from gallery* and *Skip for now*; `request_ride` no longer requires a photo. Riders can add one later under Profile.
 - Aliwal North: TT Mantutle Enterprises, 5 % of each fare out of Umdriveni's 25 %.
+
+
+## v27: Next.js + TypeScript foundation (screen-by-screen rebuild)
+
+- **Stack**: Next.js 16 (App Router, Turbopack), React 19, TypeScript (strict, `noUncheckedIndexedAccess`), Supabase JS v2, Vitest. Same Supabase project, database rules and server functions.
+- **Layout**: `public/` = the classic app, unchanged URLs (`/`, `/apply`, `/partner`, `/terms.html` …, rewrites in `next.config.ts`). `src/app/admin` = the new dashboard at **/admin**. `src/lib` = typed database models (`database.types.ts`), Supabase client, money maths (`money.ts`, unit-tested in `money.test.ts`), admin session/area context.
+- **Moved so far**: Overview, Partner earnings / My earnings, Rides (with search). The other admin screens open in the classic admin (`/?admin=<tab>`), which now has a **✨ New dashboard** link back.
+- The sign-in is shared: both use the same Supabase session in the browser, so nobody signs in twice.
+- Security headers (HSTS, nosniff, frame, permissions) are set in `next.config.ts`.
+- **Next to move**: Ride requests + Live map → Drivers / Cars / Places → Settings / Wallets / Posters / Applications → driver app → rider app. When a screen moves, delete it from the classic `app-*.js`.
+
+## v28: WhatsApp Business
+
+- The office WhatsApp is now the **WhatsApp Business number 064 530 9892** (`SUPPORT_WA` in `public/app-1.js`). It replaces the old personal number everywhere: "WhatsApp Umdriveni" on a waiting or cancelled ride, a new **WhatsApp Umdriveni** menu item for riders, drivers and partners, the site footer, the apply-to-drive thank-you page, partner invites, Terms, Privacy, Delete account and the search listing (schema.org telephone).
+
+## v29: PayFast card payments
+
+- **Functions**: `payfast` (status / checkout / verify / use / test) and `payfast-itn` (PayFast's notify URL, public). Helpers in `pf.ts` (PHP-style URL encoding + MD5 signature, fields in PayFast's order).
+- **Flow**: the rider picks Card → once a driver accepts, *Pay by card* asks `payfast` for a signed form → the browser POSTs it to PayFast's secure page → PayFast sends an ITN to `payfast-itn` → it checks the signature (with the passphrase), asks PayFast to confirm (`/eng/query/validate` → VALID), checks the merchant and that the amount is the trip's amount, and only on `COMPLETE` marks the trip paid. Every ITN is logged in `payfast_itn` (admins can read it). The rider comes back to `/?pay=success&ride=…`.
+- **Choosing the gateway**: `payment_config.card_provider` = `payfast` | `yoco` | `off`, set from Admin → Rates & settings → Card payments. Yoco stays available.
+- **Secrets** (Supabase → Edge Functions → Secrets): `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`, `PAYFAST_PASSPHRASE`, and `PAYFAST_MODE=sandbox` while testing with a sandbox.payfast.co.za account. On the sandbox only admins can pay by card. PayFast's old shared sandbox merchant (10000100) rejects signed requests now, so you need your own (free) sandbox account to test.
+- Migration: `rides.pay_provider`, `rides.pay_ref`, table `payfast_itn`; `protect_payment_cols` also guards the new columns.

@@ -61,7 +61,9 @@ const WELCOME_ART = `<svg viewBox="0 0 400 330" fill="none" preserveAspectRatio=
 
 // ---------- small helpers
 const waLink = (phone, text) => `https://wa.me/${(phone || '').replace(/\D/g, '').replace(/^0/, '27')}?text=${encodeURIComponent(text)}`;
-const SUPPORT_WA = '0649067374'; // Umdriveni office WhatsApp
+const SUPPORT_WA = '0645309892'; // Umdriveni WhatsApp Business (office)
+const SUPPORT_WA_SHOW = '064 530 9892';
+const helpLink = (text) => waLink(SUPPORT_WA, text || `Hi Umdriveni, I need help${S.profile?.full_name ? ` (${S.profile.full_name}, ${S.profile.phone || S.profile.email})` : ''}.`);
 const supportText = (r, name, phone) => `Hi Umdriveni, I'm waiting for a ride.\n\n📍 Pickup: ${r.pickup_address}\n🏁 Drop-off: ${r.dropoff_address}\n👥 ${r.passengers || 1} passenger(s) · ${money(r.est_fare)}\n🙋 ${r.for_name || name || ''} ${r.for_phone || phone || ''}\n\nTrack: ${tripLink(r.share_token)}`;
 const tripLink = (token) => `${location.origin}${location.pathname}?trip=${token}`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -115,23 +117,39 @@ function fareQuote(km, min) {
   return Math.round(Math.max(+s.min_fare, +s.base_fare + s.per_km * km + s.per_min * min) + +s.booking_fee);
 }
 
-// ---------- card payments (Yoco Checkout, via the "yoco" edge function)
-async function yocoCall(body) {
-  const { data, error } = await sb.functions.invoke('yoco', { body });
+// ---------- card payments: PayFast or Yoco, whichever the admin switched on (payment_config 'card_provider')
+async function fnCall(fn, body) {
+  const { data, error } = await sb.functions.invoke(fn, { body });
   let msg = data?.error;
   if (error && !msg) { try { msg = (await error.context.json()).error; } catch { msg = errMsg(error); } }
   return { data, msg };
 }
+// card calls go to the active gateway's function ("payfast" or "yoco")
+const yocoCall = (body) => fnCall(S.payFn || 'payfast', body);
 async function cardsOn(force) {
   if (S.cards != null && !force) return S.cards;
-  const { data } = await yocoCall({ action: 'status' });
+  const { data: pf } = await fnCall('payfast', { action: 'status' });
+  if (pf?.provider === 'payfast') { S.payFn = 'payfast'; return (S.cards = !!pf.connected); }
+  if (pf?.provider === 'off') { S.payFn = 'payfast'; return (S.cards = false); }
+  S.payFn = 'yoco'; // 'yoco', or no choice saved yet (Yoco was the first gateway)
+  const { data } = await fnCall('yoco', { action: 'status' });
   return (S.cards = !!data?.connected);
+}
+/** Send the browser to the gateway's secure page. PayFast takes a signed form POST; Yoco a redirect. */
+function goToGateway(data) {
+  if (data?.redirectUrl) { location.href = data.redirectUrl; return true; }
+  if (!data?.url || !data?.fields) return false;
+  const f = document.createElement('form');
+  f.method = 'POST'; f.action = data.url; f.style.display = 'none';
+  for (const [k, v] of data.fields) { const i = document.createElement('input'); i.type = 'hidden'; i.name = k; i.value = v; f.appendChild(i); }
+  document.body.appendChild(f); f.submit();
+  return true;
 }
 async function payByCard(rideId, btn) {
   if (btn) { btn.disabled = true; btn.textContent = 'Opening secure payment…'; }
+  await cardsOn();
   const { data, msg } = await yocoCall({ action: 'checkout', ride_id: rideId });
-  if (msg || !data?.redirectUrl) { if (btn) { btn.disabled = false; btn.textContent = 'Pay by card'; } return toast(msg || 'Could not open the payment page', true); }
-  location.href = data.redirectUrl; // Yoco's secure page; it sends the rider back to Umdriveni afterwards
+  if (msg || !goToGateway(data)) { if (btn) { btn.disabled = false; btn.textContent = 'Pay by card'; } return toast(msg || 'Could not open the payment page', true); }
 }
 const payBadge = (r) => r.payment_method !== 'card' ? '' : r.pay_status === 'paid'
   ? '<span class="pill green" style="margin-left:6px">✓ Paid by card</span>' : '<span class="pill" style="margin-left:6px">Card · not paid yet</span>';

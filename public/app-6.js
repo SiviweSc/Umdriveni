@@ -177,7 +177,8 @@ async function adminSettings(m) {
     </form>
     <div class="panel" style="margin-top:18px" id="regPanel"></div>
     <div class="panel" id="partnerPanel"></div>
-    <div class="panel" style="margin-top:18px" id="yocoPanel"><h3>Card payments (Yoco)</h3><p class="small muted">Checking…</p></div>`;
+    <div class="panel" style="margin-top:18px" id="payfastPanel"><h3>Card payments (PayFast)</h3><p class="small muted">Checking…</p></div>
+    <div class="panel" id="yocoPanel"><h3>Card payments (Yoco)</h3><p class="small muted">Checking…</p></div>`;
   const yocoPanel = async () => {
     const { data } = await yocoCall({ action: 'status' });
     const box = $('#yocoPanel'); if (!box) return;
@@ -190,9 +191,41 @@ async function adminSettings(m) {
       ev.target.disabled = true; ev.target.textContent = 'Connecting…';
       const r = await yocoCall({ action: 'setup' });
       if (r.msg) { toast(r.msg, true); ev.target.disabled = false; ev.target.textContent = 'Connect Yoco'; return; }
-      S.cards = true; toast(r.data?.live ? 'Yoco connected — card payments are live' : 'Yoco connected (test key — no real money moves)'); yocoPanel();
+      await fnCall('payfast', { action: 'use', provider: 'yoco' });
+      S.cards = null; S.payFn = 'yoco'; toast(r.data?.live ? 'Yoco connected — card payments are live' : 'Yoco connected (test key — no real money moves)'); yocoPanel(); payfastPanel();
     });
   };
+  const payfastPanel = async () => {
+    const { data: d, msg } = await fnCall('payfast', { action: 'status' });
+    const box = $('#payfastPanel'); if (!box) return;
+    if (msg) { box.innerHTML = `<h3>Card payments (PayFast)</h3><p class="small muted">${esc(msg)}</p>`; return; }
+    const which = { payfast: 'PayFast', yoco: 'Yoco', off: 'Off (cash only)' }[d.provider] || 'Yoco (default)';
+    const steps = `<ol class="small" style="margin:0 0 12px 18px;line-height:1.6">
+        <li>Sign up or sign in at <a href="https://payfast.io" target="_blank" rel="noopener">payfast.io</a> (merchant account, verified with your bank details).</li>
+        <li>In PayFast: <b>Settings → Developer Settings</b>, copy the <b>Merchant ID</b> and <b>Merchant Key</b>, and set a <b>Salt Passphrase</b>.</li>
+        <li>In Supabase → Edge Functions → <b>Secrets</b>, add <b>PAYFAST_MERCHANT_ID</b>, <b>PAYFAST_MERCHANT_KEY</b> and <b>PAYFAST_PASSPHRASE</b>. To test first with a free <a href="https://sandbox.payfast.co.za" target="_blank" rel="noopener">sandbox account</a>, use its details and also add <b>PAYFAST_MODE</b> = <b>sandbox</b>.</li>
+        <li>Come back here, press <b>Run a R5 test payment</b>, then <b>Use PayFast</b>.</li></ol>`;
+    box.innerHTML = `<h3>Card payments (PayFast)</h3>
+      <p class="small" style="margin:-6px 0 10px">Card gateway now: <b>${which}</b></p>
+      ${!d.configured ? `<p class="small muted" style="margin:0 0 8px">PayFast isn't set up yet:</p>${steps}`
+        : `<p class="small" style="margin:0 0 12px">✓ Merchant <b>${esc(d.merchant)}</b> · ${d.sandbox ? '<span class="pill sun">Sandbox: no real money, only admins can pay by card</span>' : '<span class="pill green">Live</span>'}${d.passphrase ? '' : ' · <span class="pill red">No passphrase set: add PAYFAST_PASSPHRASE</span>'}
+          ${d.lastTest ? `<br><span class="muted">Last test: ${d.lastTest.value.startsWith('ok') ? '✓ paid and confirmed' : esc(d.lastTest.value)} · ${when(d.lastTest.updated_at)}</span>` : '<br><span class="muted">No test payment yet.</span>'}</p>`}
+      <div class="row wrap" style="gap:8px">
+        ${d.configured ? `<button class="btn ghost sm" id="pfTest">Run a R5 test payment${d.sandbox ? ' (sandbox)' : ''}</button>` : ''}
+        ${d.configured && d.provider !== 'payfast' ? '<button class="btn sun sm" id="pfUse">Use PayFast for card payments</button>' : ''}
+        ${d.provider !== 'off' ? '<button class="btn ghost sm" id="pfOff">Switch card payments off</button>' : ''}
+      </div>
+      <p class="tiny muted" style="margin-top:10px">PayFast tells Umdriveni about each payment at <code>${esc(SUPABASE_URL)}/functions/v1/payfast-itn</code>; every notification is checked (signature, PayFast confirmation, amount) before a trip is marked paid.</p>`;
+    $('#pfTest') && ($('#pfTest').onclick = async (ev) => {
+      ev.target.disabled = true;
+      const r = await fnCall('payfast', { action: 'test' });
+      if (r.msg || !goToGateway(r.data)) { ev.target.disabled = false; toast(r.msg || 'Could not open PayFast', true); }
+    });
+    const use = (p) => async () => { const r = await fnCall('payfast', { action: 'use', provider: p }); if (r.msg) return toast(r.msg, true); S.cards = null; await cardsOn(true); toast(p === 'payfast' ? 'PayFast is now the card gateway' : 'Card payments switched off: cash only'); payfastPanel(); };
+    $('#pfUse') && ($('#pfUse').onclick = use('payfast'));
+    $('#pfOff') && ($('#pfOff').onclick = () => confirm('Switch card payments off? Riders will only see cash.') && use('off')());
+  };
+  payfastPanel();
   yocoPanel();
   regionsPanel();
   const example = () => {
@@ -408,7 +441,7 @@ async function regionsPanel() {
   const pbox = $('#partnerPanel');
   const { data: invites } = await sb.from('partner_invites').select('*').order('created_at', { ascending: false });
   const site = 'https://www.umdriveni.app';
-  const inviteText = (i) => `Hi ${i.company_name},\n\nYou're invited to run Umdriveni in ${regionName(i.region)} as our area partner.\n\nCreate your partner profile here:\n${site}/partner?email=${encodeURIComponent(i.email)}&code=${i.code}\n\nEmail: ${i.email}\nInvite code: ${i.code}\n\nFill in your details and choose your own password. You'll then see your area's ride requests, trips, drivers, cars, places and your earnings.\n\nUmdriveni`;
+  const inviteText = (i) => `Hi ${i.company_name},\n\nYou're invited to run Umdriveni in ${regionName(i.region)} as our area partner.\n\nCreate your partner profile here:\n${site}/partner?email=${encodeURIComponent(i.email)}&code=${i.code}\n\nEmail: ${i.email}\nInvite code: ${i.code}\n\nFill in your details and choose your own password. You'll then see your area's ride requests, trips, drivers, cars, places and your earnings.\n\nQuestions? WhatsApp us on 064 530 9892.\n\nUmdriveni`;
   pbox.innerHTML = `<h3>Partner admins</h3><p class="small muted" style="margin:-6px 0 14px">A partner company runs an area for you. Invite them by email: they open the link, fill in their own details and choose their own password. After that they see only their area: ride requests, trips, their earnings, drivers, cars (view only), places (they can add) and the live map. No riders, money settings, wallets, posters or other areas.</p>
     <div class="stack">${(partners || []).map((p) => `<div class="kv"><span><b>${esc(p.full_name)}</b> · ${esc(p.email)} · ${esc(p.phone || '')}</span><span><span class="pill green">${esc(regionName(p.region))}</span> <button class="btn sm ghost" data-psusp="${p.id}" data-a="${p.is_active}">${p.is_active ? 'Suspend' : 'Reactivate'}</button></span></div>`).join('')}
       ${(invites || []).filter((i) => !i.used_at).map((i) => `<div class="kv"><span><b>${esc(i.company_name)}</b> · ${esc(i.email)} · <span class="pill">Invite code ${esc(i.code)}</span></span><span><span class="pill">${esc(regionName(i.region))} · waiting to sign up</span> <button class="btn sm ghost" data-icopy="${esc(i.email)}">Copy invite</button> <a class="btn sm ghost" href="mailto:${esc(i.email)}?subject=${encodeURIComponent('Your Umdriveni partner invite')}&body=${encodeURIComponent(inviteText(i))}">Email invite</a> <button class="btn sm ghost" data-idel="${esc(i.email)}">Cancel</button></span></div>`).join('')}

@@ -358,14 +358,14 @@ async function renderRider() {
     if (w && !due) return `Paid in full from your wallet (${money2(w)}).`;
     const part = w ? `${money2(w)} from your wallet, then ` : '';
     return st.pay === 'card' && S.cards
-      ? `${part}${money(due)} by card on Yoco's secure page once your driver accepts — before the trip starts.`
+      ? `${part}${money(due)} by card on ${S.payFn === 'yoco' ? 'Yoco' : 'PayFast'}'s secure page once your driver accepts — before the trip starts.`
       : `${part}${money(due)} cash to your driver at pickup, before the trip starts. No change? It goes to your Umdriveni wallet.`;
   };
 
   const loadChanges = async () => { st.changes = await pendingChange(); paint(); };
   const paidHow = (r) => {
     const w = +r.wallet_applied || 0;
-    const main = r.payment_method === 'card' ? 'Card (Yoco)' : r.payment_method === 'wallet' ? 'Umdriveni wallet' : 'Cash at pickup';
+    const main = r.payment_method === 'card' ? `Card (${S.payFn === 'yoco' ? 'Yoco' : 'PayFast'})` : r.payment_method === 'wallet' ? 'Umdriveni wallet' : 'Cash at pickup';
     return w && r.payment_method !== 'wallet' ? `${main} + ${money2(w)} wallet` : main;
   };
   // what the rider must do to pay upfront, before the driver starts the trip
@@ -537,8 +537,9 @@ async function renderRider() {
   cardsOn().then((on) => { if (!on && st.pay === 'card') st.pay = 'cash'; if (!st.ride) paint(); });
   loadWallet().then(() => !st.ride && paint());
   loadChanges();
-  if (S.payReturn) { // back from Yoco's payment page
+  if (S.payReturn) { // back from the card gateway's payment page
     const pr = S.payReturn; S.payReturn = null;
+    await cardsOn();
     const { data: v } = await yocoCall({ action: 'verify', ride_id: pr.ride });
     toast(v?.pay_status === 'paid' ? 'Payment received — your driver can start the trip' : pr.result === 'success' ? 'Payment is being confirmed… tap "check again" in a moment.' : 'Payment not completed. Try again, or switch to cash.', v?.pay_status !== 'paid');
     if (active?.[0]?.id === pr.ride && v?.pay_status) Object.assign(active[0], v);

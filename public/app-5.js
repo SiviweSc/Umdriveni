@@ -23,7 +23,7 @@ function renderAdmin() {
       <div class="row">${isOwner() && REGIONS().length > 1 ? `<label class="region-pick"><span class="tiny muted">Showing</span><select class="input" id="regSel"><option value="">All areas</option>${REGIONS().map((r) => `<option value="${r.id}" ${S.adminRegion === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></label>` : ''}
         <span class="who small muted">${esc(p.full_name || p.email)}</span><button class="circle" id="menuBtn" aria-label="Menu">${I.menu}</button></div>
     </header>
-    <div class="admin"><nav class="side">${tabs.map(([k, l]) => `<button data-tab="${k}" class="${adminTab === k ? 'on' : ''}">${k === 'earnings' && !isOwner() ? 'My earnings' : l}</button>`).join('')}<p class="side-foot">${POWERED}</p></nav><main class="main" id="main"></main></div>
+    <div class="admin"><nav class="side"><a class="new-dash" href="/admin">✨ New dashboard</a>${tabs.map(([k, l]) => `<button data-tab="${k}" class="${adminTab === k ? 'on' : ''}">${k === 'earnings' && !isOwner() ? 'My earnings' : l}</button>`).join('')}<p class="side-foot">${POWERED}</p></nav><main class="main" id="main"></main></div>
   </div>`;
   $('#menuBtn').onclick = openMenu;
   $('#regSel') && ($('#regSel').onchange = (e) => { S.adminRegion = e.target.value; seen('umd_admin_region', S.adminRegion); runCleanup(); renderAdmin(); });

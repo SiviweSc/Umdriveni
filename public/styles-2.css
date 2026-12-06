@@ -345,3 +345,5 @@ body:has(.apply){position:static;overflow:auto}
 .grid2.tight{grid-template-columns:1fr 1fr!important;gap:0 10px}
 .region-pick{display:flex;align-items:center;gap:6px;margin-right:6px}.region-pick select{padding:6px 10px;width:auto}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 12px}.reg-row{padding:12px 0;border-bottom:1px solid var(--line,#eee)}@media(max-width:760px){.grid3{grid-template-columns:1fr}}
+
+.new-dash{display:block;margin:0 0 8px;padding:10px 14px;border-radius:14px;background:var(--sun-soft,#fff4d6);font-weight:800;color:var(--ink);text-decoration:none}
