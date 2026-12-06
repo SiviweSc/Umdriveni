@@ -90,7 +90,15 @@ async function renderRider() {
   const choose = async (p, which) => {
     if (which === 'pickup' && p) S.me = { lat: p.lat, lng: p.lng };
     if (!inArea(p)) return toast(`That spot is outside the Umdriveni areas (dotted circles: ${areaNames()}).`, true);
-    if (which === 'pickup') { const g = regionOf(p); if (g && g.id !== S.region?.id) { setRegion(g); seen('umd_region', g.id); } }
+    if (which === 'dropoff' && st.pickup && regionOf(st.pickup)?.id !== regionOf(p)?.id) {
+      const town = regionOf(st.pickup)?.name || 'your town';
+      return toast(`Your pickup is in ${town}, so choose a destination in ${town}. Umdriveni trips stay in one town.`, true);
+    }
+    if (which === 'pickup') {
+      const g = regionOf(p);
+      if (g && g.id !== S.region?.id) { setRegion(g); seen('umd_region', g.id); loadFreq(true); }
+      if (st.dropoff && regionOf(st.dropoff)?.id !== g?.id) { st.dropoff = null; toast(`Pickup is now in ${g?.name}. Choose a destination in ${g?.name}.`); }
+    }
     const other = which === 'pickup' ? st.dropoff : st.pickup;
     if (other && distKm(other, p) < 0.15) return toast(`That's the same place as your ${which === 'pickup' ? 'destination' : 'pickup'}. Choose a different spot.`, true);
     p = { lat: p.lat, lng: p.lng, name: p.name || 'Finding the name…', icon: p.icon };
@@ -146,6 +154,7 @@ async function renderRider() {
     const c = map.getCenter(), p = { lat: c.lat, lng: c.lng };
     const lbl = $('#cpLabel'), conf = $('#cpOk');
     if (!inArea(p)) { lbl.textContent = 'Outside the Umdriveni areas'; lbl.classList.add('bad'); if (conf) conf.disabled = true; return; }
+    if (st.mapPick === 'dropoff' && st.pickup && regionOf(p)?.id !== regionOf(st.pickup)?.id) { lbl.textContent = `Outside ${regionOf(st.pickup)?.name}: trips stay in one town`; lbl.classList.add('bad'); if (conf) conf.disabled = true; return; }
     lbl.classList.remove('bad'); if (conf) conf.disabled = false;
     lbl.textContent = 'Finding the name…';
     clearTimeout(cpT); cpT = setTimeout(async () => { const n = await placeLabel(p); const cc = map.getCenter(); if (Math.abs(cc.lat - c.lat) < 1e-6 && Math.abs(cc.lng - c.lng) < 1e-6) { lbl.textContent = n; st.mapName = n; } }, 450);
@@ -187,6 +196,13 @@ async function renderRider() {
     const d = from && x.lat ? distKm(from, x) : null;
     return `<button class="pl" data-i="${i}"><span class="ic">${esc(x.icon || '📍')}</span><span class="grow"><b>${esc(x.name)}</b>${x.sub || d != null ? `<div class="tiny muted">${esc(x.sub || '')}${x.sub && d != null ? ' · ' : ''}${d != null ? (d < 1 ? Math.round(d * 1000) + ' m' : d.toFixed(1) + ' km') + ' away' : ''}</div>` : ''}</span></button>`;
   };
+  // which town the search is in: riders can switch on the pickup step; the destination stays in the pickup's town
+  const townBar = (which) => {
+    if (REGIONS().length < 2) return '';
+    const cur = (which === 'dropoff' && st.pickup ? regionOf(st.pickup) : null) || S.region;
+    if (which === 'dropoff' && st.pickup) return `<div class="town-bar"><span class="tiny muted">Places in</span> <b>${esc(cur?.name || '')}</b><span class="tiny muted"> · trips stay in one town</span></div>`;
+    return `<div class="town-bar"><span class="tiny muted">Town</span>${REGIONS().map((r) => `<button class="town ${r.id === cur?.id ? 'on' : ''}" data-town="${r.id}">${esc(r.name)}</button>`).join('')}</div>`;
+  };
   const openSearch = (which) => {
     closeSearch(); exitMapPick(); map.closePopup();
     const from = which === 'dropoff' ? st.pickup : null;
@@ -201,6 +217,7 @@ async function renderRider() {
         </div>
       </div>
       <div class="ss-body">
+        ${townBar(which)}
         ${which === 'pickup' ? '<button class="pl gps" id="gpsRow"></button>' : ''}
         <button class="pl" id="ssMap"><span class="ic">🗺️</span><span><b>Choose on the map</b><div class="tiny muted">Move the map to put the pin on the exact spot</div></span></button>
         <div id="ssRes"></div>
@@ -210,6 +227,13 @@ async function renderRider() {
     $('#ssBack', searchEl).onclick = closeSearch;
     $$('[data-f]', searchEl).forEach((f) => f.dataset.f !== which && (f.onclick = () => openSearch(f.dataset.f)));
     $('#ssMap', searchEl).onclick = () => enterMapPick(which);
+    $$('[data-town]', searchEl).forEach((b) => (b.onclick = () => {
+      const g = regionById(b.dataset.town); if (!g || g.id === S.region?.id) return;
+      setRegion(g); seen('umd_region', g.id); loadFreq(true);
+      if (st.pickup && regionOf(st.pickup)?.id !== g.id) st.pickup = null;
+      if (st.dropoff && regionOf(st.dropoff)?.id !== g.id) st.dropoff = null;
+      st.quote = null; draw(); map.setView([g.center_lat, g.center_lng], 14); paint(); openSearch(which);
+    }));
     if ($('#gpsRow', searchEl)) { paintGpsRow(); $('#gpsRow', searchEl).onclick = () => st.gps !== 'busy' && useMyLocation(); }
     let list = [];
     const bind = () => $$('[data-i]', res).forEach((b) => (b.onclick = async () => {
@@ -221,7 +245,7 @@ async function renderRider() {
     }));
     const showDefault = async () => {
       const other = which === 'pickup' ? st.dropoff : st.pickup;
-      const ok = (x) => x.lat && inArea(x) && !(other && distKm(other, x) < 0.15) && !(st[which] && distKm(st[which], x) < 0.05);
+      const ok = (x) => x.lat && inMyRegion(x) && !(other && distKm(other, x) < 0.15) && !(st[which] && distKm(st[which], x) < 0.05);
       const taken = [];
       const take = (arr) => arr.filter((x) => { if (!ok(x) || taken.some((t) => distKm(t, x) < 0.1)) return false; taken.push(x); return true; });
       const fq = await getFrequentSpots().catch(() => ({ mine: [], all: [] }));
@@ -376,6 +400,7 @@ async function renderRider() {
     const wl = w ? `<div class="tiny" style="margin-top:2px">${money2(w)} already paid from your wallet.</div>` : '';
     if (r.payment_method === 'card') {
       if (r.pay_status === 'paid') return `<div class="pay-panel ok">${I.shield}<div><b>Paid by card ✓</b><div class="small">Your driver can start the trip as soon as you're in.</div>${wl}</div></div>`;
+      if (st.payConfirming === r.id) return `<div class="pay-panel ok">${I.shield}<div class="grow"><b>Card payment received</b><div class="small">PayFast is confirming it. This takes a few seconds.</div><button class="link small" id="payCheck" style="margin-top:6px">Check now</button></div></div>`;
       if (r.status === 'requested') return `<div class="pay-panel">${I.wallet}<div><b>Pay ${money(due)} by card</b><div class="small">As soon as a driver accepts, before the trip starts.</div>${wl}</div></div>`;
       return `<div class="pay-panel due"><div class="row" style="gap:12px">${I.wallet}<div class="grow"><b>Pay ${money(due)} now</b><div class="small">Your driver can't start the trip until it's paid.</div>${wl}</div></div>
         <button class="btn sun block" style="margin-top:10px" id="payCard">Pay ${money(due)} by card</button>
@@ -500,7 +525,18 @@ async function renderRider() {
       ${r.status !== 'in_progress' ? '<button class="btn ghost block" style="margin-top:14px" id="cancel">Cancel ride</button>' : ''}`;
     bindNotify(el, paint);
     bindChange(el, loadChanges);
-    $('#payCard', el) && ($('#payCard', el).onclick = (ev) => payByCard(r.id, ev.target));
+    $('#payCard', el) && ($('#payCard', el).onclick = (ev) => payByCard(r.id, ev.target, async (ok) => {
+      const { data } = await fnCall('payfast', { action: 'verify', ride_id: r.id });
+      if (data?.pay_status && st.ride?.id === r.id) Object.assign(st.ride, data);
+      if (ok !== false && data?.pay_status !== 'paid') { // paid on PayFast, waiting for its confirmation
+        st.payConfirming = r.id; let n = 0;
+        const t = setInterval(async () => {
+          const { data: v } = await fnCall('payfast', { action: 'verify', ride_id: r.id });
+          if (v?.pay_status === 'paid' || ++n > 20 || st.ride?.id !== r.id) { clearInterval(t); st.payConfirming = null; if (v?.pay_status && st.ride?.id === r.id) Object.assign(st.ride, v); if (!st.ride || st.ride.id === r.id) paint(); }
+        }, 3000);
+      }
+      paint();
+    }));
     $('#payCheck', el) && ($('#payCheck', el).onclick = async (ev) => { ev.target.disabled = true; const { data } = await yocoCall({ action: 'verify', ride_id: r.id }); if (data?.pay_status) Object.assign(st.ride, data); toast(data?.pay_status === 'paid' ? 'Payment received — thank you!' : 'Not paid yet. If you were charged, it can take a minute to show.', data?.pay_status !== 'paid'); paint(); });
     $('#toCash', el) && ($('#toCash', el).onclick = async () => { const { data, error } = await sb.rpc('switch_to_cash', { p_ride_id: r.id }); if (error) return toast(errMsg(error), true); st.ride = data; toast('Switched to cash — pay your driver at pickup'); paint(); });
     $('#cancel', el) && ($('#cancel', el).onclick = async () => {

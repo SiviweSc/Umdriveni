@@ -1,6 +1,6 @@
 {
   "name": "umdriveni",
-  "version": "27.0.0",
+  "version": "32.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,11 +15,13 @@
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.120.0",
+    "leaflet": "^1.9.4",
     "next": "^16.5.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^26.6.11",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

@@ -6,24 +6,23 @@ import { useAdmin } from '@/lib/admin-context';
 import { errorText, supabase } from '@/lib/supabase';
 import { Mark } from './Mark';
 
-// Screens already rebuilt in Next.js. The rest open in the classic admin until they are moved over.
-const NEW_SCREENS: { href: string; label: string; partnerLabel?: string; owner?: boolean }[] = [
-  { href: '/admin', label: 'Overview', owner: true },
-  { href: '/admin/earnings', label: 'Partner earnings', partnerLabel: 'My earnings' },
-  { href: '/admin/rides', label: 'Rides' },
+// The office (owner) sees every screen; an area partner sees the screens marked partner, for their area only.
+const SCREENS: { href: string; label: string; partnerLabel?: string; partner?: boolean }[] = [
+  { href: '/admin/requests', label: 'Ride requests', partner: true },
+  { href: '/admin', label: 'Overview' },
+  { href: '/admin/earnings', label: 'Partner earnings', partnerLabel: 'My earnings', partner: true },
+  { href: '/admin/live', label: 'Live map', partner: true },
+  { href: '/admin/rides', label: 'Rides', partner: true },
+  { href: '/admin/drivers', label: 'Drivers', partner: true },
+  { href: '/admin/cars', label: 'Cars', partner: true },
+  { href: '/admin/places', label: 'Places', partner: true },
+  { href: '/admin/riders', label: 'Riders' },
+  { href: '/admin/applications', label: 'Driver applications' },
+  { href: '/admin/wallets', label: 'Wallets' },
+  { href: '/admin/posters', label: 'Zi Kipani posters' },
+  { href: '/admin/settings', label: 'Rates & settings' },
 ];
-const CLASSIC: { tab: string; label: string; owner?: boolean }[] = [
-  { tab: 'requests', label: 'Ride requests' },
-  { tab: 'live', label: 'Live map' },
-  { tab: 'drivers', label: 'Drivers' },
-  { tab: 'cars', label: 'Cars' },
-  { tab: 'places', label: 'Places' },
-  { tab: 'riders', label: 'Riders', owner: true },
-  { tab: 'applications', label: 'Driver applications', owner: true },
-  { tab: 'wallets', label: 'Wallets', owner: true },
-  { tab: 'promos', label: 'Zi Kipani posters', owner: true },
-  { tab: 'settings', label: 'Rates & settings', owner: true },
-];
+const PARTNER_ORDER = ['/admin/earnings', '/admin/requests', '/admin/live', '/admin/rides', '/admin/drivers', '/admin/cars', '/admin/places'];
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const a = useAdmin();
@@ -42,8 +41,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   const p = a.profile!;
-  const screens = NEW_SCREENS.filter((s) => a.isOwner || !s.owner);
-  const classic = CLASSIC.filter((s) => a.isOwner || !s.owner);
+  const screens = a.isOwner ? SCREENS : PARTNER_ORDER.map((h) => SCREENS.find((s) => s.href === h)!).filter((s) => s.partner);
   return (
     <div className="admin-shell">
       <header className="admin-top">
@@ -57,6 +55,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
               </select>
             </label>
           )}
+          {a.isOwner && <a className="btn sm ghost" href="/?view=rider">Book a ride</a>}
           <span className="who small muted">{p.full_name || p.email}</span>
           <button className="btn sm ghost" onClick={a.signOut}>Sign out</button>
         </div>
@@ -66,8 +65,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
           {screens.map((s) => (
             <Link key={s.href} href={s.href} className={path === s.href ? 'on' : ''} prefetch>{!a.isOwner && s.partnerLabel ? s.partnerLabel : s.label}</Link>
           ))}
-          <p className="side-sep tiny muted">Classic screens</p>
-          {classic.map((s) => <a key={s.tab} href={`/?admin=${s.tab}`}>{s.label} <span aria-hidden>↗</span></a>)}
+          <a className="tiny muted" style={{ marginTop: 10 }} href="/?admin=requests">Classic dashboard ↗</a>
           <p className="side-foot">Powered by <a href="https://umvemnyama.co.za" target="_blank" rel="noopener" className="pw">Umvemnyama Group</a></p>
         </nav>
         <main className="main" id="main">{children}</main>

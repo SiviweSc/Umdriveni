@@ -228,3 +228,22 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - **Choosing the gateway**: `payment_config.card_provider` = `payfast` | `yoco` | `off`, set from Admin → Rates & settings → Card payments. Yoco stays available.
 - **Secrets** (Supabase → Edge Functions → Secrets): `PAYFAST_MERCHANT_ID`, `PAYFAST_MERCHANT_KEY`, `PAYFAST_PASSPHRASE`, and `PAYFAST_MODE=sandbox` while testing with a sandbox.payfast.co.za account. On the sandbox only admins can pay by card. PayFast's old shared sandbox merchant (10000100) rejects signed requests now, so you need your own (free) sandbox account to test.
 - Migration: `rides.pay_provider`, `rides.pay_ref`, table `payfast_itn`; `protect_payment_cols` also guards the new columns.
+
+## v30: PayFast in-app payment window, one town per trip
+
+- **PayFast Onsite**: `payfast` checkout with `onsite: true` asks PayFast (`/onsite/process`) for a payment id (no return/cancel URLs, so PayFast reports back to the app). The app loads `https://www.payfast.co.za/onsite/engine.js` and calls `payfast_do_onsite_payment({uuid}, cb)`: PayFast's card form opens in a window over Umdriveni. When `cb(true)` fires the app shows **Payment successful** for 5 seconds (closes any PayFast frame left behind), polls until the ITN marks the trip paid, then closes. `cb(false)` = cancelled. Falls back to the old redirect if onsite isn't available (e.g. sandbox).
+- **One town per trip**: search, frequent/popular spots and online results only show places in the rider's town (`inMyRegion`). The pickup search has a **Town: Sterkspruit / Aliwal North** switch; the destination must be in the pickup's town (also enforced in `request_ride`).
+
+## v31: whole admin dashboard on Next.js
+
+- Every admin screen is now a typed React page under `src/app/admin`: ride requests (live via Supabase Realtime, sound on new requests, WhatsApp/assign), overview, partner earnings, live map (Leaflet), rides, drivers, cars, places (map pin + edit), riders, driver applications, wallets, Zi Kipani posters and rates & settings (fares, areas, partner invites, PayFast, Yoco).
+- Partners get the same pages limited to their area (earnings, requests, live map, rides, drivers, cars view-only, places add/edit); owner-only pages say so. The database rules (RLS) still enforce this.
+- Owners and partners who sign in on the classic app are sent to `/admin` (requests alerts go to `/admin/requests`). The classic dashboard stays at `/?admin=requests` as a fallback; **Book a ride** in the header opens the rider app (`/?view=rider`).
+- Shared code: `src/lib/util.ts` (areas, WhatsApp links, fare example, licence warnings; unit-tested), `src/lib/api.ts` (edge functions, private files, image shrink), `src/components/LeafletMap.tsx`, `src/components/Toast.tsx`.
+- Next to move: the driver app, then the rider app.
+
+## v32: driver app on Next.js, staying signed in
+
+- **/driver** is the driver app (`src/components/driver`): sign in, set own password, terms, profile + licence, car, go online/offline with GPS, live ride requests (sound + vibration), accept, trip (navigate, arrived, card/cash payment with change to wallet, start, complete, cancel with reason), rate the rider, earnings and settling-up line. Drivers who open umdriveni.app are sent to /driver; the old one stays at `/?classic=driver`.
+- **Picks up where the driver left off**: the session stays on the phone (Supabase refreshes it); online status, the current trip and the driver's position come back from the database; the cash typed in for a trip, unfinished profile/car forms and a rating still to give are kept on the phone (`memory` in `src/lib/session.ts`). The screen stays on while online (Wake Lock), and everything reloads when the app comes back to the front.
+- **Saved logins / automatic sign-in**: after a typed sign-in (or setting a new password) drivers are asked "Save your login on this phone?"; Yes stores it in the phone's password manager (Credential Management API, Chrome/Android). If the session is ever lost, the saved login signs them straight back in. Riders get the same in the classic app (the phone offers to save the password; `signInWithSavedLogin` on start). On iPhone, Safari's own Save Password prompt does this (forms use `autocomplete="username"/"current-password"`). Signing out stops automatic sign-in (`preventSilentAccess`).

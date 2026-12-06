@@ -1,6 +1,7 @@
 // Umdriveni "payfast": card payments through PayFast (custom integration, redirect to PayFast's page).
 //   { action: "status" }             anyone signed in → { connected, configured, sandbox, active, provider }
-//   { action: "checkout", ride_id }  rider → { url, fields } to POST to PayFast for the trip's fare
+//   { action: "checkout", ride_id, onsite? }  rider → { uuid, engine } for PayFast's in-app payment window (onsite),
+//                                    or { url, fields } to POST to PayFast's page (sandbox, or if onsite isn't available)
 //   { action: "verify",   ride_id }  rider/driver/admin → the trip's payment state (PayFast confirms by ITN)
 //   { action: "use", provider }      admin → choose the card gateway: "payfast", "yoco" or "off"
 //   { action: "test" }               admin → a R5 sandbox payment to check the whole loop
@@ -30,10 +31,11 @@ async function provider(): Promise<string> {
   return data?.value || "off";
 }
 
-async function buildCheckout(o: { mpid: string; amount: number; item: string; desc: string; returnUrl: string; cancelUrl: string; email?: string; first?: string; last?: string; rider?: string }) {
+async function buildCheckout(o: { mpid: string; amount: number; item: string; desc: string; returnUrl: string; cancelUrl: string; email?: string; first?: string; last?: string; rider?: string }, onsite = false) {
   const c = pfConfig();
   const v: Record<string, string> = {
-    merchant_id: c.id, merchant_key: c.key, return_url: o.returnUrl, cancel_url: o.cancelUrl, notify_url: NOTIFY_URL,
+    // Onsite: no return/cancel URLs, so PayFast's window reports back to the app instead of redirecting
+    merchant_id: c.id, merchant_key: c.key, return_url: onsite ? "" : o.returnUrl, cancel_url: onsite ? "" : o.cancelUrl, notify_url: NOTIFY_URL,
     name_first: (o.first || "").slice(0, 100), name_last: (o.last || "").slice(0, 100), email_address: (o.email || "").slice(0, 100),
     m_payment_id: o.mpid, amount: o.amount.toFixed(2), item_name: o.item.slice(0, 100), item_description: o.desc.slice(0, 255),
     custom_str1: o.rider || "",
@@ -42,6 +44,21 @@ async function buildCheckout(o: { mpid: string; amount: number; item: string; de
   fields.push(["signature", await signCheckout(fields, c.passphrase)]);
   return { url: c.processUrl, fields, sandbox: c.sandbox };
 }
+
+/** PayFast Onsite: swap the signed fields for a payment id that PayFast's engine.js opens in a window over the app. */
+async function onsiteId(fields: [string, string][]): Promise<string | null> {
+  const c = pfConfig();
+  if (c.sandbox) return null; // PayFast doesn't offer onsite payments on the sandbox
+  try {
+    const r = await fetch(`https://${c.host}/onsite/process`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(fields).toString() });
+    const t = await r.text();
+    const j = JSON.parse(t);
+    if (r.ok && j?.uuid) return String(j.uuid);
+    console.error("onsite/process", r.status, t.slice(0, 300));
+  } catch (e) { console.error("onsite/process failed", e); }
+  return null;
+}
+const ENGINE = "https://www.payfast.co.za/onsite/engine.js";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -102,13 +119,17 @@ Deno.serve(async (req) => {
     const origin = appOrigin(req);
     const back = (r: string) => `${origin}/?pay=${r}&ride=${ride.id}`;
     const [first, ...rest] = String(me?.full_name || "").trim().split(/\s+/);
-    const co = await buildCheckout({
+    const base = {
       mpid: ride.id, amount, item: `Umdriveni trip ${String(ride.id).slice(0, 8).toUpperCase()}`,
       desc: `${ride.pickup_address} to ${ride.dropoff_address}`, returnUrl: back("success"), cancelUrl: back("cancelled"),
       email: me?.email || "", first, last: rest.join(" "), rider: uid,
-    });
+    };
     await sb.from("rides").update({ pay_status: "pending", pay_provider: "payfast" }).eq("id", ride.id);
-    return out(co);
+    if (b.onsite && !c.sandbox) {
+      const uuid = await onsiteId((await buildCheckout(base, true)).fields);
+      if (uuid) return out({ onsite: true, uuid, engine: ENGINE, amount });
+    }
+    return out(await buildCheckout(base));
   }
   return out({ error: "Unknown action." }, 400);
 });

@@ -18,6 +18,10 @@ interface AdminState {
   setRegion: (id: string) => void;
   regionName: (id: string | null | undefined) => string;
   regionLabel: string;
+  /** map centre: the chosen area, or the partner's area, or the first area */
+  centre: [number, number];
+  /** reload areas and settings after an admin changes them */
+  refresh: () => void;
   signOut: () => Promise<void>;
 }
 
@@ -32,6 +36,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [status, setStatus] = useState<Status>('loading');
   const [ownerRegion, setOwnerRegion] = useState('');
+  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     try { setOwnerRegion(localStorage.getItem(REGION_KEY) ?? ''); } catch { /* private mode */ }
@@ -59,7 +64,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       setStatus(p && p.is_active && (p.role === 'admin' || p.role === 'partner') ? 'ready' : 'not-allowed');
     })();
     return () => { live = false; };
-  }, [sb, session]);
+  }, [sb, session, tick]);
 
   const isOwner = profile?.role === 'admin';
   const region = isOwner ? ownerRegion : profile?.region ?? '';
@@ -69,11 +74,14 @@ export function AdminProvider({ children }: { children: ReactNode }) {
   }, []);
   const regionName = useCallback((id: string | null | undefined) => regions.find((r) => r.id === id)?.name ?? (id ? id : '—'), [regions]);
 
+  const cr = regions.find((r) => r.id === region) ?? regions[0];
+  const centre: [number, number] = cr ? [cr.center_lat, cr.center_lng] : [-30.5243, 27.3669];
   const value = useMemo<AdminState>(() => ({
     status, session, profile, regions, settings, isOwner, region, setRegion, regionName,
-    regionLabel: region ? regionName(region) : 'All areas',
+    regionLabel: region ? regionName(region) : 'All areas', centre, refresh: () => setTick((t) => t + 1),
     signOut: async () => { await sb.auth.signOut(); },
-  }), [status, session, profile, regions, settings, isOwner, region, setRegion, regionName, sb]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [status, session, profile, regions, settings, isOwner, region, setRegion, regionName, sb, centre[0], centre[1]]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

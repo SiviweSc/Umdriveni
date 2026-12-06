@@ -20,6 +20,7 @@ async function boot() {
   S.adminRegion = seen('umd_admin_region') || '';
   setRegion(regionById(seen('umd_region')) || S.regions[0]);
   S.session = session;
+  if (!S.session && await signInWithSavedLogin()) S.session = (await sb.auth.getSession()).data.session; // signed out? use the saved login
   await minSplash;
   sb.auth.onAuthStateChange((evt, session) => {
     const changed = (session?.user?.id || null) !== (S.session?.user?.id || null);
@@ -56,12 +57,19 @@ async function route_() {
   if (!profile) return renderMessage('We could not load your account', 'Please sign out and try again.');
   if (!profile.is_active) return renderMessage('Account suspended', 'Your Umdriveni account has been suspended. Contact the Umdriveni office for help.');
   refreshPush();
+  // the driver app lives at /driver (Next.js); ?classic=driver keeps the old one for now
+  if (profile.role === 'driver' && pp.get('classic') !== 'driver' && !S.classicDriver) { location.replace('/driver'); return; }
+  if (profile.role === 'driver') S.classicDriver = true;
   if (['driver', 'partner'].includes(profile.role) && profile.must_change_password) return renderSetPassword();
   if (profile.role !== 'admin' && profile.terms_version !== TERMS_VERSION) return renderTermsGate();
   if (/^\/partner\/?$/.test(location.pathname)) history.replaceState(null, '', '/');
   if (profile.role === 'rider' && !profile.avatar_url && !seen('umd_photo_skip_' + profile.id)) return renderPhotoGate();
-  { const at = pp.get('admin'); // opened from the new dashboard (/admin) for a screen not moved over yet
-    if (at && ['admin', 'partner'].includes(profile.role)) { adminTab = at; S.view = 'admin'; S.partnerStarted = true; history.replaceState(null, '', '/'); if (profile.role === 'admin') return renderAdmin(); } }
+  { // the dashboard lives at /admin (Next.js). The classic one stays reachable with ?admin=<tab>; ?view=rider lets the owner book a ride.
+    const at = pp.get('admin');
+    if (pp.get('view') === 'rider' && profile.role === 'admin') { S.view = 'rider'; history.replaceState(null, '', '/'); }
+    if (at && ['admin', 'partner'].includes(profile.role)) { S.classicAdmin = true; adminTab = at; S.view = 'admin'; S.partnerStarted = true; history.replaceState(null, '', '/'); if (profile.role === 'admin') return renderAdmin(); }
+    else if (['admin', 'partner'].includes(profile.role) && !S.classicAdmin && S.view !== 'rider') { location.replace(pp.get('alerts') ? '/admin/requests' : '/admin'); return; }
+  }
   if (profile.role === 'admin' && !isDesktop() && S.view !== 'admin') { S.view = null; return renderAdminMobile(); }
   if (profile.role === 'admin' && new URLSearchParams(location.search).get('alerts')) { adminTab = 'requests'; S.view = 'admin'; history.replaceState(null, '', location.pathname); }
   const def = profile.role === 'admin' ? 'admin' : profile.role === 'driver' ? 'driver' : 'rider';
@@ -121,7 +129,7 @@ function openMenu() {
   if (pushSupported || isIOS) items.push(['bell', notifOn() ? 'Notifications are on' : 'Turn on notifications', () => !notifOn() && enableNotifications()]);
   if (installPrompt) items.push(['download', 'Install Umdriveni app', async () => { installPrompt.prompt(); installPrompt = null; }]);
   else if (/iphone|ipad/i.test(navigator.userAgent) && !navigator.standalone) items.push(['download', 'Install: tap Share → Add to Home Screen', () => {}]);
-  items.push(['out', 'Sign out', async () => { if (p.role === 'driver') await sb.rpc('set_driver_status', { p_online: false }); await sb.auth.signOut(); }]);
+  items.push(['out', 'Sign out', async () => { if (p.role === 'driver') await sb.rpc('set_driver_status', { p_online: false }); await signOut(); }]);
   const o = document.createElement('div');
   o.className = 'overlay';
   o.innerHTML = `<div class="menu">
@@ -139,7 +147,7 @@ function renderMessage(title, body) {
   app.innerHTML = `<div class="boot"><div class="auth-card stack" style="text-align:center">
     <div>${I.mark}</div><h2>${esc(title)}</h2><p class="muted">${esc(body)}</p>
     ${sb ? '<button class="btn ghost" id="so">Sign out</button>' : ''}</div></div>`;
-  $('#so') && ($('#so').onclick = () => sb.auth.signOut());
+  $('#so') && ($('#so').onclick = () => signOut());
 }
 
 function renderSetup() {
@@ -185,7 +193,7 @@ function renderAuth(mode, who = 'rider') {
         <div class="field"><label>Cellphone number</label><input class="input" name="phone" type="tel" required placeholder="072 123 4567" autocomplete="tel"></div>
         <div class="field"><label>Date of birth</label><input class="input" name="date_of_birth" type="date" required max="${adultMaxDate(18)}" min="1920-01-01" autocomplete="bday">
           <div class="tiny muted" style="margin-top:4px">You must be 18 or older to use Umdriveni.</div></div>` : ''}
-      <div class="field"><label>Email</label><input class="input" name="email" type="email" required autocomplete="email" inputmode="email" value="${esc(params.get('email') || '')}"></div>
+      <div class="field"><label>Email</label><input class="input" name="email" type="email" required autocomplete="username" inputmode="email" value="${esc(params.get('email') || '')}"></div>
       ${who === 'partner' ? `<div class="field"><label>Invite code</label><input class="input" name="invite_code" required maxlength="12" autocomplete="off" style="text-transform:uppercase;letter-spacing:.12em" value="${esc(params.get('code') || '')}" placeholder="6 letters / numbers"></div>` : ''}
       <div class="field"><label>${who === 'driver' ? 'Password (temporary password the first time)' : 'Password'}</label><input class="input" name="password" type="password" required minlength="6" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}"></div>
       <div id="authMsg"></div>
@@ -218,6 +226,7 @@ function renderAuth(mode, who = 'rider') {
       if (mode === 'signin') {
         const { error } = await sb.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
         if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong email or password' : error.message);
+        rememberLogin(f.email.trim().toLowerCase(), f.password); // the phone asks "Save password?" for automatic sign-in
       } else {
         if (!f.first_name?.trim() || !f.last_name?.trim()) throw new Error('Please enter your name and surname.');
         if (!f.date_of_birth || ageFrom(f.date_of_birth) < 18) throw new Error('You must be 18 or older to use Umdriveni.');
@@ -233,6 +242,7 @@ function renderAuth(mode, who = 'rider') {
         }
         const { error: e2 } = await sb.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
         if (e2) msg('Account created! Please sign in.', 'ok');
+        else rememberLogin(f.email.trim().toLowerCase(), f.password, f.full_name);
       }
     } catch (err) { msg(errMsg(err), 'err'); }
     btn.disabled = false;
@@ -253,7 +263,7 @@ function renderSetPassword() {
     <button class="btn block">Save password</button>
     <p class="small" style="text-align:center;margin-top:16px"><button type="button" class="link" id="so">Sign out</button></p>
   </form></div>`;
-  $('#so').onclick = () => sb.auth.signOut();
+  $('#so').onclick = () => signOut();
   $('#np').onsubmit = async (e) => {
     e.preventDefault();
     const pw = e.target.pw.value;
@@ -296,7 +306,7 @@ function renderTermsGate() {
   </form></div>`;
   const f = $('#tc');
   f.ok.onchange = () => ($('#acc').disabled = !f.ok.checked);
-  $('#no').onclick = () => sb.auth.signOut();
+  $('#no').onclick = () => signOut();
   f.onsubmit = async (e) => {
     e.preventDefault();
     if (!f.ok.checked) return;
@@ -382,7 +392,7 @@ function confirmDeleteAccount() {
     if (error && !msg) { try { msg = (await error.context.json()).error; } catch { msg = errMsg(error); } }
     if (msg) { btn.disabled = false; btn.textContent = 'Delete my account'; return toast(msg, true); }
     close();
-    await sb.auth.signOut().catch(() => {});
+    await signOut().catch(() => {});
     toast('Your account has been deleted');
   };
 }
@@ -418,7 +428,7 @@ function renderPhotoGate() {
     <button class="btn block ghost" id="skip" style="margin-top:10px">Skip for now</button>
     <p class="small" style="text-align:center;margin-top:16px"><button type="button" class="link" id="so">Sign out</button></p>
   </div></div>`;
-  $('#so').onclick = () => sb.auth.signOut();
+  $('#so').onclick = () => signOut();
   $('#skip').onclick = () => { seen('umd_photo_skip_' + S.profile.id, '1'); route_(); };
   $$('.pf').forEach((inp) => (inp.onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;

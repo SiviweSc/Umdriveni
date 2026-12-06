@@ -81,3 +81,112 @@ export interface DriverStatus {
   lng: number | null;
   updated_at: string;
 }
+
+export interface DriverProfile extends Profile {
+  license_path: string | null;
+  license_expiry: string | null;
+}
+
+export interface Vehicle {
+  id: string;
+  driver_id: string | null;
+  make: string;
+  model: string;
+  color: string;
+  plate: string;
+  size: 'small' | 'medium' | 'van';
+  seats: number;
+  is_active: boolean;
+  photo_url: string | null;
+  created_at: string;
+}
+
+export interface Place {
+  id: string;
+  name: string;
+  category: string;
+  aliases: string;
+  lat: number;
+  lng: number;
+  popular: boolean;
+  active: boolean;
+  created_at: string;
+}
+
+export interface Promo {
+  id: string;
+  title: string;
+  subtitle: string | null;
+  image_url: string;
+  venue_name: string | null;
+  lat: number | null;
+  lng: number | null;
+  starts_at: string;
+  ends_at: string | null;
+  popup: boolean;
+  audience: 'all' | 'rider' | 'driver';
+  cta_label: string | null;
+  cta_url: string | null;
+  active: boolean;
+  sort: number;
+  created_at: string;
+}
+
+export interface PromoStats { promo_id: string; seen: number; rides: number; links: number; closed: number }
+
+export interface WalletTx {
+  id: string;
+  user_id: string;
+  driver_id: string | null;
+  ride_id: string | null;
+  amount: number;
+  kind: string;
+  status: 'pending' | 'confirmed' | 'disputed' | 'void';
+  note: string | null;
+  created_at: string;
+  resolved_at: string | null;
+}
+
+export interface DriverApplication {
+  id: string;
+  created_at: string;
+  status: 'new' | 'interview' | 'approved' | 'rejected';
+  full_name: string;
+  id_number: string | null;
+  date_of_birth: string | null;
+  phone: string;
+  email: string;
+  address: string | null;
+  area: string | null;
+  licence_code: string | null;
+  licence_expiry: string | null;
+  has_prdp: boolean | null;
+  prdp_expiry: string | null;
+  years_driving: number | null;
+  has_car: boolean | null;
+  car_details: string | null;
+  availability: string | null;
+  languages: string | null;
+  experience: string | null;
+  criminal_record: boolean | null;
+  criminal_details: string | null;
+  emergency_name: string | null;
+  emergency_phone: string | null;
+  reference_name: string | null;
+  reference_phone: string | null;
+  admin_notes: string | null;
+  files: Record<string, string>;
+}
+
+export interface PartnerInvite { email: string; region: string; company_name: string; code: string; created_at: string; used_at: string | null; used_by: string | null }
+
+export interface RideFull extends Ride {
+  pickup_lat: number;
+  pickup_lng: number;
+  dropoff_lat: number;
+  dropoff_lng: number;
+  passengers: number;
+  for_name: string | null;
+  for_phone: string | null;
+  cancelled_at: string | null;
+}

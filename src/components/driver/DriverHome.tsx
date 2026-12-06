@@ -1,0 +1,231 @@
+'use client';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type * as Leaflet from 'leaflet';
+import { errorText, supabase } from '@/lib/supabase';
+import { beep } from '@/lib/api';
+import { enableNotifications, isIOS, keepAwake, memory, notificationsOn, pushSupported, refreshPush, signOutEverywhere } from '@/lib/session';
+import { money, money2, when } from '@/lib/money';
+import { distKm, sizeText } from '@/lib/util';
+import type { DriverProfile, Region, Vehicle } from '@/lib/database.types';
+import { LeafletMap, carIcon, pinIcon, type LeafletNS } from '@/components/LeafletMap';
+import { Mark } from '@/components/Mark';
+import { useToast } from '@/components/Toast';
+import { CarStep, ProfileStep } from './Setup';
+import { BadgeLine, RateRider, TripView, type Badge, type Party, type TripRide } from './Trip';
+
+type Earnings = { todayTrips: number; today: number; todayCash: number; todayChange: number; week: number; weekTrips: number };
+type Pt = { lat: number; lng: number };
+
+export function DriverHome({ profile: initial, regions }: { profile: DriverProfile; regions: Region[] }) {
+  const toast = useToast();
+  const [profile, setProfile] = useState(initial);
+  const [vehicle, setVehicle] = useState<Vehicle | null | undefined>(undefined);
+  const [online, setOnline] = useState(false);
+  const [me, setMe] = useState<Pt | null>(null);
+  const [gpsError, setGpsError] = useState(false);
+  const [trip, setTrip] = useState<TripRide | null>(null);
+  const [party, setParty] = useState<Party | null>(null);
+  const [open, setOpen] = useState<TripRide[]>([]);
+  const [badges, setBadges] = useState<Record<string, Badge>>({});
+  const [earn, setEarn] = useState<Earnings | null>(null);
+  const [editCar, setEditCar] = useState(false);
+  const [profileSaved, setProfileSaved] = useState(false);
+  // a rating the driver hadn't done yet when the app closed comes back
+  const [rate, setRateState] = useState<{ rideId: string; name: string; noShow: boolean } | null>(memory.get('rate', null));
+  const setRate = (r: typeof rate) => { setRateState(r); memory.set('rate', r); };
+  const [notif, setNotif] = useState(true);
+  const [accepting, setAccepting] = useState<string | null>(null);
+
+  const meRef = useRef<Pt | null>(null), onlineRef = useRef(false), lastSent = useRef(0), openIds = useRef<Set<string>>(new Set()), loadedOnce = useRef(false);
+  const mapRef = useRef<{ map: Leaflet.Map; L: LeafletNS; layer: Leaflet.LayerGroup; me?: Leaflet.Marker } | null>(null);
+  onlineRef.current = online;
+  const area = regions.find((r) => r.id === profile.region) ?? regions[0];
+  const sb = supabase();
+
+  // ---------- loading
+  const loadTrip = useCallback(async () => {
+    const { data } = await sb.from('rides').select('*').eq('driver_id', profile.id).in('status', ['accepted', 'arrived', 'in_progress']).limit(1).returns<TripRide[]>();
+    const t = data?.[0] ?? null;
+    setTrip(t);
+    if (t) { const { data: p } = await sb.rpc('ride_party', { p_ride_id: t.id }); setParty(((p as Party[] | null) ?? [])[0] ?? null); } else setParty(null);
+    return t;
+  }, [sb, profile.id]);
+  const loadOpen = useCallback(async () => {
+    const since = new Date(Date.now() - 15 * 60000).toISOString(); // older requests were most likely abandoned
+    const { data } = await sb.from('rides').select('*').eq('status', 'requested').gte('requested_at', since).order('requested_at').returns<TripRide[]>();
+    const list = data ?? [];
+    const fresh = list.filter((r) => !openIds.current.has(r.id));
+    if (onlineRef.current && loadedOnce.current && fresh.length) { navigator.vibrate?.([200, 100, 200]); beep(); } // a new request
+    loadedOnce.current = true;
+    openIds.current = new Set(list.map((r) => r.id));
+    setOpen(list);
+    const need = list.map((r) => r.id).filter((id) => !badges[id]);
+    if (need.length) {
+      const got = await Promise.all(need.map(async (id) => [id, ((await sb.rpc('rider_badge', { p_ride_id: id })).data as Badge[] | null)?.[0]] as const));
+      setBadges((b) => ({ ...b, ...Object.fromEntries(got.filter((x): x is readonly [string, Badge] => !!x[1])) }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sb]);
+  const loadEarnings = useCallback(async () => {
+    const since = new Date(); since.setDate(since.getDate() - 6); since.setHours(0, 0, 0, 0);
+    const { data } = await sb.from('rides').select('driver_earnings,completed_at,cash_received,change_credit').eq('driver_id', profile.id).eq('status', 'completed').gte('completed_at', since.toISOString())
+      .returns<{ driver_earnings: number; completed_at: string; cash_received: number | null; change_credit: number }[]>();
+    const all = data ?? [], today = new Date().toDateString();
+    const t = all.filter((r) => new Date(r.completed_at).toDateString() === today);
+    const sum = (a: typeof all, k: keyof (typeof all)[number]) => a.reduce((s, r) => s + Number(r[k] || 0), 0);
+    setEarn({ todayTrips: t.length, today: sum(t, 'driver_earnings'), todayCash: sum(t, 'cash_received'), todayChange: sum(t, 'change_credit'), week: sum(all, 'driver_earnings'), weekTrips: all.length });
+  }, [sb, profile.id]);
+
+  const sendLocation = useCallback(async (force = false) => {
+    const p = meRef.current;
+    if (!p || (!force && Date.now() - lastSent.current < 10000)) return;
+    lastSent.current = Date.now();
+    await sb.rpc('set_driver_status', { p_online: onlineRef.current, p_lat: p.lat, p_lng: p.lng });
+  }, [sb]);
+
+  // ---------- first load: car, online status, trip, requests, earnings. This is what "pick up where you left off" rests on.
+  useEffect(() => {
+    (async () => {
+      const [{ data: v }, { data: ds }] = await Promise.all([
+        sb.from('vehicles').select('*').eq('driver_id', profile.id).limit(1).returns<Vehicle[]>(),
+        sb.from('driver_status').select('*').eq('driver_id', profile.id).maybeSingle<{ online: boolean }>(),
+      ]);
+      setVehicle(v?.[0] ?? null);
+      setOnline(!!ds?.online);
+      await Promise.all([loadTrip(), loadOpen(), loadEarnings()]);
+      refreshPush();
+      setNotif(notificationsOn() || !pushSupported() && !isIOS());
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile.id]);
+
+  // ---------- GPS: always on while the driver screen is open, so the car shows on the map
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+    const id = navigator.geolocation.watchPosition((pos) => {
+      const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      meRef.current = p; setMe(p); setGpsError(false);
+      const h = mapRef.current;
+      if (h) { if (!h.me) { h.me = h.L.marker([p.lat, p.lng], { icon: carIcon(h.L) }).addTo(h.map); h.map.setView([p.lat, p.lng], 15); } else h.me.setLatLng([p.lat, p.lng]); }
+      sendLocation();
+    }, () => setGpsError(true), { enableHighAccuracy: true, maximumAge: 5000 });
+    return () => navigator.geolocation.clearWatch(id);
+  }, [sendLocation]);
+
+  // keep the screen on while online; let it sleep when offline
+  useEffect(() => {
+    keepAwake(online || !!trip);
+    const again = () => { if (document.visibilityState === 'visible') { keepAwake(onlineRef.current); loadOpen(); loadTrip(); sendLocation(true); } };
+    document.addEventListener('visibilitychange', again);
+    return () => document.removeEventListener('visibilitychange', again);
+  }, [online, trip, loadOpen, loadTrip, sendLocation]);
+
+  // ---------- live: new requests, payments, cancellations; plus a 15-second safety refresh
+  useEffect(() => {
+    const ch = sb.channel('next-driver-feed').on('postgres_changes', { event: '*', schema: 'public', table: 'rides' }, (msg) => {
+      const n = msg.new as Partial<TripRide> | undefined;
+      setTrip((t) => {
+        if (!t || !n || n.id !== t.id) return t;
+        if (n.status === 'cancelled') { toast('The rider cancelled this trip' + (n.cancel_reason ? `: ${n.cancel_reason}` : ''), true); memory.set(`cash_${t.id}`, null); return null; }
+        if (n.pay_status === 'paid' && t.pay_status !== 'paid') { navigator.vibrate?.([100, 60, 100]); toast(`Card payment received: ${money(n.paid_amount ?? t.est_fare)}. You can start the trip.`); }
+        if (n.payment_method === 'cash' && t.payment_method !== 'cash') toast('The rider switched to cash');
+        return { ...t, ...n } as TripRide;
+      });
+      loadOpen();
+    }).subscribe();
+    const iv = setInterval(() => { loadOpen(); loadTrip(); sendLocation(true); }, 15000);
+    return () => { sb.removeChannel(ch); clearInterval(iv); };
+  }, [sb, loadOpen, loadTrip, sendLocation, toast]);
+
+  // ---------- map pins
+  useEffect(() => {
+    const h = mapRef.current; if (!h) return;
+    h.layer.clearLayers();
+    if (trip) {
+      h.L.marker([trip.pickup_lat, trip.pickup_lng], { icon: pinIcon(h.L, 'a') }).addTo(h.layer);
+      h.L.marker([trip.dropoff_lat, trip.dropoff_lng], { icon: pinIcon(h.L, 'b') }).addTo(h.layer);
+    } else if (online) open.forEach((r) => h.L.marker([r.pickup_lat, r.pickup_lng], { icon: pinIcon(h.L, 'a') }).addTo(h.layer).bindTooltip(money(r.est_fare)));
+  }, [trip, open, online]);
+
+  async function toggle() {
+    const goingOnline = !online;
+    if (goingOnline && !notificationsOn() && pushSupported() && Notification.permission === 'default') { const m = await enableNotifications(); setNotif(!m); }
+    setOnline(goingOnline);
+    const p = meRef.current;
+    const { error } = await sb.rpc('set_driver_status', { p_online: goingOnline, p_lat: p?.lat ?? null, p_lng: p?.lng ?? null });
+    if (error) { setOnline(!goingOnline); return toast(errorText(error), true); }
+    toast(goingOnline ? 'You are online' : 'You are offline');
+    loadOpen();
+  }
+  async function accept(id: string) {
+    setAccepting(id);
+    const { error } = await sb.rpc('accept_ride', { p_ride_id: id });
+    setAccepting(null);
+    if (error) { toast(errorText(error), true); return loadOpen(); }
+    toast('Ride accepted: head to the pickup'); await loadTrip(); sendLocation(true);
+  }
+  async function turnOnNotifications() { const m = await enableNotifications(); if (m) toast(m, true); else { toast('Notifications on'); setNotif(true); } }
+
+  // ---------- what the sheet shows
+  const first = profile.full_name.split(' ')[0] || 'driver';
+  let body: React.ReactNode;
+  if (vehicle === undefined) body = <p className="muted">Loading…</p>;
+  else if (!profile.onboarded && !profileSaved) body = <ProfileStep profile={profile} onDone={(p) => { setProfile({ ...profile, ...p }); setProfileSaved(true); }} />;
+  else if (!vehicle || editCar || !profile.onboarded) body = <CarStep profile={profile} vehicle={vehicle} onboarding={!profile.onboarded} onCancel={() => setEditCar(false)} onDone={(v) => { setVehicle(v); setEditCar(false); setProfile({ ...profile, onboarded: true }); loadOpen(); }} />;
+  else if (!vehicle.is_active) body = <><h2>Hi {first}</h2><div className="notice" style={{ marginTop: 14 }}>Your car ({vehicle.plate}) has been taken off the road by the Umdriveni office. Contact them to get back on the road.</div></>;
+  else if (trip) body = <TripView ride={trip} party={party} badge={badges[trip.id]} onChange={(r) => { setTrip(r); if (!r) { loadOpen(); loadEarnings(); } }} onRate={(rideId, name, noShow) => setRate({ rideId, name, noShow })} />;
+  else {
+    const owe = earn ? earn.todayCash - earn.today : 0;
+    body = (
+      <>
+        <div className="row between"><h2>Hi {first}</h2><span className="plate">{vehicle.plate}</span></div>
+        <p className="muted small">{vehicle.color} {vehicle.make} {vehicle.model} · {sizeText(vehicle)} · <button className="link small" onClick={() => setEditCar(true)}>Edit car</button></p>
+        {!notif && <div className="notify-card" style={{ marginTop: 10 }}><span className="ic">🔔</span><div className="grow"><b>Turn on notifications</b><div className="small">Get an alert for every new ride request, even when the app is closed.</div></div><button className="btn sm" onClick={turnOnNotifications}>Allow</button></div>}
+        {gpsError && <div className="notice err" style={{ marginTop: 10 }}>Turn on your phone&apos;s location so riders can find you.</div>}
+        <button className={`big-toggle ${online ? 'on' : 'off'}`} style={{ marginTop: 12 }} onClick={toggle}>{online ? 'Go offline' : 'Go online'}</button>
+        {online && <p className="tiny muted" style={{ marginTop: 6, textAlign: 'center' }}>You stay online if you close the app. Your screen stays on while it&apos;s open.</p>}
+        <div className="grid2" style={{ marginTop: 14 }}>
+          <div className="stat"><div className="tiny muted">Today ({earn?.todayTrips ?? 0} trips)</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.today)}</div></div>
+          <div className="stat"><div className="tiny muted">Last 7 days ({earn?.weekTrips ?? 0})</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.week)}</div></div>
+        </div>
+        {!!earn?.todayTrips && <p className="tiny muted" style={{ marginTop: 8 }}>Cash you kept today {money2(earn.todayCash)}{earn.todayChange ? ` (incl. ${money2(earn.todayChange)} wallet change)` : ''} · {owe >= 0 ? <>hand over to Umdriveni <b>{money2(owe)}</b></> : <>Umdriveni owes you <b>{money2(-owe)}</b></>}</p>}
+        <h3 style={{ marginTop: 20, fontSize: 18 }}>{online ? `Ride requests (${open.length})` : 'You are offline'}</h3>
+        <div className="stack" style={{ marginTop: 10 }}>
+          {!online ? <p className="muted small">Go online to start receiving ride requests{area ? ` in ${area.name}` : ''}.</p>
+            : open.length ? open.map((r) => {
+              const b = badges[r.id];
+              return (
+                <div key={r.id} className="req">
+                  <div className="row between"><b style={{ fontSize: 20 }}>{money(r.est_fare)}</b><span className="small muted">{me ? `${distKm(me, { lat: r.pickup_lat, lng: r.pickup_lng }).toFixed(1)} km away` : ''}</span></div>
+                  <div className="small" style={{ marginTop: 6 }}>🟢 {r.pickup_address}</div>
+                  <div className="small">⬛ {r.dropoff_address}</div>
+                  {b && <div className="row" style={{ gap: 10, marginTop: 8 }}>{b.photo ? <img className="avatar sm photo" src={b.photo} alt="" /> : <div className="avatar sm">{(b.first_name || 'R')[0]}</div>}<div className="tiny"><b>{b.first_name || 'Rider'}</b><br /><BadgeLine b={b} /></div></div>}
+                  {r.for_name && <div className="tiny" style={{ marginTop: 4, fontWeight: 700, color: 'var(--green)' }}>For {r.for_name}</div>}
+                  <div className="tiny muted" style={{ marginTop: 4 }}>{r.passengers || 1} passenger{(r.passengers || 1) > 1 ? 's' : ''} · {Number(r.est_distance_km).toFixed(1)} km trip{Number(r.approach_km) >= 0.5 ? ` + ${Number(r.approach_km).toFixed(1)} km from town` : ''} · {r.payment_method === 'card' ? 'card' : 'cash'} · requested {when(r.requested_at)}</div>
+                  <button className="btn sun block" style={{ marginTop: 10 }} disabled={accepting === r.id} onClick={() => accept(r.id)}>{accepting === r.id ? 'Accepting…' : 'Accept'}</button>
+                </div>
+              );
+            }) : <p className="muted small">Waiting for requests… keep this page open.</p>}
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div className="shell">
+      <div className="float-top">
+        <button className="circle" aria-label="Sign out" title="Sign out" onClick={() => confirm('Sign out of Umdriveni on this phone? You will go offline.') && sb.rpc('set_driver_status', { p_online: false }).then(signOutEverywhere)}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg></button>
+        <div className="title-chip"><Mark small />Driver</div>
+        <button className="circle" aria-label="My location" onClick={() => me && mapRef.current?.map.setView([me.lat, me.lng], 16)}>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></svg></button>
+      </div>
+      <div className="mapwrap">
+        <LeafletMap className="map" zoomControl={false} center={area ? [area.center_lat, area.center_lng] : [-30.5243, 27.3669]} zoom={14}
+          onReady={(map, L) => { mapRef.current = { map, L, layer: L.layerGroup().addTo(map) }; if (meRef.current) { mapRef.current.me = L.marker([meRef.current.lat, meRef.current.lng], { icon: carIcon(L) }).addTo(map); map.setView([meRef.current.lat, meRef.current.lng], 15); } setOpen((o) => [...o]); }} />
+        <aside className="sheet"><div className="sheet-body">{body}</div></aside>
+      </div>
+      {rate && <RateRider rideId={rate.rideId} name={rate.name} noShow={rate.noShow} onClose={() => setRate(null)} />}
+    </div>
+  );
+}

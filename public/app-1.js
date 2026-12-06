@@ -103,6 +103,8 @@ function setRegion(r) {
   Object.assign(S.settings, { center_lat: +r.center_lat, center_lng: +r.center_lng, radius_km: +r.radius_km });
 }
 function inArea(p) { return !!regionOf(p); }
+// search and picking stay in the rider's town (the area of the pickup / where they are)
+const inMyRegion = (p) => !!p && p.lat != null && (!S.region ? inArea(p) : regionOf(p)?.id === S.region.id);
 // The driver always sets off from Sterkspruit town, so the price covers town → pickup → drop-off.
 const townPoint = (a) => { const r = regionOf(a) || S.region; return r ? regionCentre(r) : { lat: +S.settings.center_lat, lng: +S.settings.center_lng }; };
 async function priceTrip(a, b) {
@@ -145,11 +147,62 @@ function goToGateway(data) {
   document.body.appendChild(f); f.submit();
   return true;
 }
-async function payByCard(rideId, btn) {
+let pfEngine = null;
+const loadPayfastEngine = (src) => (pfEngine ??= new Promise((ok, fail) => {
+  if (window.payfast_do_onsite_payment) return ok();
+  const s = document.createElement('script'); s.src = src; s.async = true;
+  s.onload = () => (window.payfast_do_onsite_payment ? ok() : fail(new Error('PayFast did not load')));
+  s.onerror = () => { pfEngine = null; fail(new Error('Could not load PayFast')); };
+  document.head.appendChild(s);
+}));
+// PayFast's window sometimes leaves its frame behind: clear anything PayFast added on top of the app
+function closePayfastWindow() {
+  document.querySelectorAll('iframe[src*="payfast"]').forEach((f) => {
+    let el = f; while (el.parentElement && el.parentElement !== document.body) el = el.parentElement;
+    if (el !== document.getElementById('app') && !el.classList?.contains('overlay')) el.remove(); else f.remove();
+  });
+  document.body.style.overflow = '';
+}
+/** After PayFast says the payment went through: a success screen for 5 seconds while the payment is confirmed. */
+function paymentDone(rideId, amount, onDone) {
+  closePayfastWindow();
+  const o = document.createElement('div');
+  o.className = 'overlay pay-done';
+  o.innerHTML = `<div class="menu" style="text-align:center"><div class="pd-tick">✓</div>
+    <h3 style="font-size:22px;margin-top:10px">Payment successful</h3>
+    <p class="muted" style="margin:6px 0 4px;font-weight:600">${amount ? money2(amount) + ' paid by card. ' : ''}Your driver can start the trip.</p>
+    <p class="tiny muted" id="pdState">Confirming with PayFast…</p>
+    <div class="pd-bar"><span></span></div></div>`;
+  document.body.appendChild(o);
+  let paid = false, done = false;
+  const check = async () => {
+    const { data } = await fnCall('payfast', { action: 'verify', ride_id: rideId });
+    if (data?.pay_status === 'paid' && !paid) { paid = true; const st = $('#pdState', o); if (st) st.textContent = 'Confirmed ✓'; }
+  };
+  check(); const poll = setInterval(check, 1500);
+  const finish = () => { if (done) return; done = true; clearInterval(poll); o.remove(); closePayfastWindow(); onDone?.(paid); };
+  o.onclick = finish;
+  setTimeout(finish, 5000);
+}
+async function payByCard(rideId, btn, onDone) {
+  const label = btn?.textContent || 'Pay by card';
+  const reset = () => { if (btn) { btn.disabled = false; btn.textContent = label; } };
   if (btn) { btn.disabled = true; btn.textContent = 'Opening secure payment…'; }
   await cardsOn();
-  const { data, msg } = await yocoCall({ action: 'checkout', ride_id: rideId });
-  if (msg || !goToGateway(data)) { if (btn) { btn.disabled = false; btn.textContent = 'Pay by card'; } return toast(msg || 'Could not open the payment page', true); }
+  const { data, msg } = await yocoCall({ action: 'checkout', ride_id: rideId, onsite: true });
+  if (msg) { reset(); return toast(msg, true); }
+  if (data?.onsite && data.uuid) {
+    // PayFast Onsite: the card form opens in PayFast's secure window on top of Umdriveni; it tells us when it's done
+    try { await loadPayfastEngine(data.engine); }
+    catch { if (goToGateway(data.fallback)) return; reset(); return toast('Could not open PayFast. Check your connection and try again.', true); }
+    window.payfast_do_onsite_payment({ uuid: data.uuid }, (result) => {
+      reset();
+      if (result === true) paymentDone(rideId, data.amount, onDone);
+      else { closePayfastWindow(); toast('Payment cancelled. You can try again or switch to cash.', true); onDone?.(false); }
+    });
+    return;
+  }
+  if (!goToGateway(data)) { reset(); toast('Could not open the payment page', true); }
 }
 const payBadge = (r) => r.payment_method !== 'card' ? '' : r.pay_status === 'paid'
   ? '<span class="pill green" style="margin-left:6px">✓ Paid by card</span>' : '<span class="pill" style="margin-left:6px">Card · not paid yet</span>';
@@ -416,7 +469,7 @@ async function searchLocal(q) {
   const fq = freqCache || { mine: [], all: [] };
   const list = [...fq.mine.map((r) => ({ ...r, icon: '⭐', category: 'Your frequent spot', own: true })), ...getRecent().map((r) => ({ ...r, category: 'Recent', own: true })), ...fq.all.map((r) => ({ ...r, icon: '🔥', category: 'Frequently used' })), ...(await allPlaces().catch(() => []))];
   const out = [];
-  for (const x of matchLocal(q, list)) if (!out.some((y) => y.name.toLowerCase() === x.name.toLowerCase() && distKm(x, y) < 0.3)) out.push(x);
+  for (const x of matchLocal(q, list.filter(inMyRegion))) if (!out.some((y) => y.name.toLowerCase() === x.name.toLowerCase() && distKm(x, y) < 0.3)) out.push(x);
   return out.slice(0, 8);
 }
 async function searchPlaces(q) {
@@ -436,9 +489,9 @@ async function searchOnline(q) {
   const photon = fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${s.center_lat}&lon=${s.center_lng}&bbox=${bbox}&limit=8&lang=en`)
     .then((r) => r.json()).then((j) => (j.features || []).map((f) => {
       const p = f.properties || {};
-      return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], name: [p.name || p.street, p.street && p.name ? p.street : null, p.district || p.locality || p.city || 'Sterkspruit'].filter(Boolean).join(', '), sub: (p.osm_value || '').replace(/_/g, ' '), icon: '📍' };
+      return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], name: [p.name || p.street, p.street && p.name ? p.street : null, p.district || p.locality || p.city || S.region?.name || 'Sterkspruit'].filter(Boolean).join(', '), sub: (p.osm_value || '').replace(/_/g, ' '), icon: '📍' };
     })).catch(() => []);
-  const all = [...(await nominatim), ...(await photon)].filter(inArea);
+  const all = [...(await nominatim), ...(await photon)].filter(inMyRegion);
   const out = [];
   for (const x of all) if (!out.some((y) => y.name.toLowerCase() === x.name.toLowerCase() || distKm(x, y) < 0.05)) out.push(x);
   return out.slice(0, 8);
@@ -669,4 +722,25 @@ async function openZiKipani() {
     $('[data-plink]', c) && ($('[data-plink]', c).onclick = () => promoAct(p, 'link'));
     $('img', c).onclick = () => { const v = document.createElement('div'); v.className = 'overlay promo-pop'; v.innerHTML = `<div class="promo-card"><button class="promo-x" aria-label="Close">✕</button><img src="${esc(promoImg(p.image_url))}" alt="${esc(p.title)}"></div>`; v.onclick = () => v.remove(); document.body.appendChild(v); };
   });
+}
+
+
+// ---------- staying signed in: save the login in the phone's password manager and use it to sign back in
+const canSaveLogin = () => 'PasswordCredential' in window && !!navigator.credentials;
+async function rememberLogin(email, password, name) {
+  if (!canSaveLogin()) return; // iPhone: Safari offers "Save Password" from the form itself
+  try { await navigator.credentials.store(new PasswordCredential({ id: email, password, name: name || email })); } catch {}
+}
+async function signInWithSavedLogin() {
+  if (!canSaveLogin()) return false;
+  try {
+    const c = await navigator.credentials.get({ password: true, mediation: 'silent' });
+    if (!c?.password) return false;
+    const { error } = await sb.auth.signInWithPassword({ email: c.id, password: c.password });
+    return !error;
+  } catch { return false; }
+}
+async function signOut() {
+  try { await navigator.credentials?.preventSilentAccess(); } catch {}
+  return sb.auth.signOut();
 }
