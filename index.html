@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <title>Umdriveni — Safe, affordable rides in Sterkspruit</title>
-  <meta name="description" content="Umdriveni is Sterkspruit's own ride app. Book a car around Sterkspruit, see your price before you go, track your driver live and pay cash. Powered by Umvemnyama Group.">
-  <meta name="keywords" content="Umdriveni, Sterkspruit taxi, Sterkspruit ride, Sterkspruit transport, e-hailing Sterkspruit, Senqu, Eastern Cape ride app">
+  <title>Umdriveni — Safe, affordable rides in Sterkspruit and Aliwal North</title>
+  <meta name="description" content="Umdriveni is Sterkspruit and Aliwal North's own ride app. Book a car around town, see your price before you go, track your driver live and pay cash. Powered by Umvemnyama Group.">
+  <meta name="keywords" content="Umdriveni, Sterkspruit taxi, Sterkspruit ride, Sterkspruit transport, e-hailing Sterkspruit, Aliwal North taxi, Aliwal North ride, Senqu, Walter Sisulu, Eastern Cape ride app">
   <meta name="author" content="Umvemnyama Group">
   <meta name="robots" content="index, follow">
   <meta name="theme-color" content="#F7F5EF">
@@ -15,8 +15,8 @@
   <!-- link previews (WhatsApp, Facebook, X) -->
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="Umdriveni">
-  <meta property="og:title" content="Umdriveni — Safe, affordable rides in Sterkspruit">
-  <meta property="og:description" content="Book a ride around Sterkspruit. See your price first, track your driver live, pay cash.">
+  <meta property="og:title" content="Umdriveni — Safe, affordable rides in Sterkspruit and Aliwal North">
+  <meta property="og:description" content="Book a ride around Sterkspruit and Aliwal North. See your price first, track your driver live, pay cash.">
   <meta property="og:url" content="https://umdriveniapp.vercel.app/">
   <meta property="og:image" content="https://umdriveniapp.vercel.app/images/og-image.jpg">
   <meta property="og:image:width" content="1200">
@@ -24,8 +24,8 @@
   <meta property="og:image:alt" content="Umdriveni car on a road near Sterkspruit">
   <meta property="og:locale" content="en_ZA">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Umdriveni — Safe, affordable rides in Sterkspruit">
-  <meta name="twitter:description" content="Book a ride around Sterkspruit. See your price first, track your driver live, pay cash.">
+  <meta name="twitter:title" content="Umdriveni — Safe, affordable rides in Sterkspruit and Aliwal North">
+  <meta name="twitter:description" content="Book a ride around Sterkspruit and Aliwal North. See your price first, track your driver live, pay cash.">
   <meta name="twitter:image" content="https://umdriveniapp.vercel.app/images/og-image.jpg">
 
   <!-- icons + install -->
@@ -46,11 +46,11 @@
     "@context": "https://schema.org",
     "@type": "TaxiService",
     "name": "Umdriveni",
-    "description": "Ride-hailing service operating only in Sterkspruit, Eastern Cape. Upfront fares, live driver tracking, cash payment.",
+    "description": "Ride-hailing service operating in Sterkspruit and Aliwal North, Eastern Cape. Upfront fares, live driver tracking, cash payment.",
     "url": "https://umdriveniapp.vercel.app/",
     "image": "https://umdriveniapp.vercel.app/images/og-image.jpg",
     "logo": "https://umdriveniapp.vercel.app/icons/icon-512.png",
-    "areaServed": { "@type": "City", "name": "Sterkspruit", "containedInPlace": { "@type": "State", "name": "Eastern Cape" } },
+    "areaServed": [{ "@type": "City", "name": "Sterkspruit", "containedInPlace": { "@type": "State", "name": "Eastern Cape" } }, { "@type": "City", "name": "Aliwal North", "containedInPlace": { "@type": "State", "name": "Eastern Cape" } }],
     "provider": { "@type": "Organization", "name": "Umvemnyama Group" },
     "paymentAccepted": "Cash",
     "currenciesAccepted": "ZAR"
@@ -61,8 +61,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
-  <link rel="stylesheet" href="styles-1.css?v=24">
-  <link rel="stylesheet" href="styles-2.css?v=24">
+  <link rel="stylesheet" href="styles-1.css?v=26">
+  <link rel="stylesheet" href="styles-2.css?v=26">
   <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
   <script>
     // shared live-trip links are private: keep them out of search results
@@ -73,8 +73,8 @@
   <div id="app">
     <!-- shown to search engines and until the app loads -->
     <main class="seo-shell">
-      <h1>Umdriveni — rides around Sterkspruit</h1>
-      <p>Book a car anywhere in Sterkspruit, see your fare before you go, track your driver live and pay cash. Ride for yourself or book for family and friends.</p>
+      <h1>Umdriveni — rides around Sterkspruit and Aliwal North</h1>
+      <p>Book a car anywhere in Sterkspruit or Aliwal North, see your fare before you go, track your driver live and pay cash. Ride for yourself or book for family and friends.</p>
       <noscript><p>Please turn on JavaScript to use Umdriveni.</p></noscript>
       <p class="seo-foot">Powered by Umvemnyama Group · <a href="privacy.html">Privacy</a> · <a href="terms.html">Terms</a></p>
     </main>
@@ -93,11 +93,11 @@
           load(`https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(C.GOOGLE_MAPS_KEY)}&v=weekly&libraries=places,geocoding&loading=async&callback=__gmReady&region=ZA`).catch(no);
           setTimeout(() => no(new Error('Google Maps timeout')), 12000);
         });
-        await load('maps-google.js?v=24');
+        await load('maps-google.js?v=26');
       } catch (e) { console.warn('Google Maps unavailable, using OpenStreetMap', e); }
     }
     for (const f of ['app-1.js', 'app-2.js', 'app-3.js', 'app-4.js', 'app-5.js', 'app-6.js', 'app-7.js']) {
-      await load(f + '?v=24');
+      await load(f + '?v=26');
     }
   </script>
 </body>

@@ -1,5 +1,5 @@
 // Umdriveni "driver-apply": public "Apply to drive" form. Saves the application and its documents
-// (CV, ID, licence, PrDP, police clearance, photo) to the private "driver-applications" bucket.
+// (CV, ID, licence, PrDP, photo) to the private "driver-applications" bucket.
 // Only the admin can read them (Admin → Applications).
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -16,7 +16,6 @@ const FILES: Record<string, { label: string; required: boolean; docs: boolean }>
   cv: { label: "CV", required: true, docs: true },
   id_copy: { label: "ID copy", required: true, docs: false },
   licence: { label: "Driver's licence", required: true, docs: false },
-  police_clearance: { label: "Police clearance certificate", required: true, docs: false },
   prdp: { label: "PrDP", required: false, docs: false },
   photo: { label: "Photo of yourself", required: true, docs: false },
 };
@@ -54,7 +53,7 @@ Deno.serve(async (req) => {
     emergency_name: txt(f, "emergency_name", 100), emergency_phone: txt(f, "emergency_phone", 20),
     reference_name: txt(f, "reference_name", 100), reference_phone: txt(f, "reference_phone", 20),
   };
-  if (!a.full_name) return out({ error: "Enter your full name" }, 400);
+  if (!a.full_name) return out({ error: "Enter your name and surname" }, 400);
   if (!/^\d{13}$/.test(a.id_number)) return out({ error: "Enter your 13-digit ID number" }, 400);
   if (!a.date_of_birth) return out({ error: "Enter your date of birth" }, 400);
   if (age(a.date_of_birth) < 21) return out({ error: "You need to be 21 or older to drive for Umdriveni." }, 400);

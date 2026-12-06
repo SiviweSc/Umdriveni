@@ -21,10 +21,11 @@ const licExpiry = (d) => {
 };
 async function adminDrivers(m) {
   const [{ data: drivers }, { data: cars }, { data: status }] = await Promise.all([
-    sb.from('profiles').select('*').eq('role', 'driver').order('full_name'),
+    byRegion(sb.from('profiles').select('*').eq('role', 'driver').order('full_name')),
     sb.from('vehicles').select('*').order('plate'),
     sb.from('driver_status').select('*'),
   ]);
+  const own = isOwner(), showReg = own && !adminRegion() && REGIONS().length > 1;
   const online = Object.fromEntries((status || []).map((s) => [s.driver_id, s.online]));
   const carOf = (id) => (cars || []).find((c) => c.driver_id === id);
   const appUrl = location.origin + location.pathname;
@@ -34,25 +35,27 @@ async function adminDrivers(m) {
     : !d.onboarded ? '<span class="pill amber">Setting up</span>'
     : online[d.id] ? '<span class="pill green"><span class="dot"></span>Online</span>' : '<span class="pill">Offline</span>';
 
-  m.innerHTML = `<h2>Drivers</h2>
-    <div class="panel"><h3>Add a driver</h3>
+  m.innerHTML = `<h2>Drivers · ${esc(regionLabel())}</h2>
+    ${own ? '' : `<p class="small muted" style="margin:-10px 0 14px">The drivers in ${esc(regionName(S.profile.region))}. Check each driver's licence and car before they take trips. To add or suspend a driver, contact the Umdriveni office.</p>`}
+    <div class="panel" ${own ? '' : 'style="display:none"'}><h3>Add a driver</h3>
       <p class="small muted" style="margin:-6px 0 14px">Drivers can't sign up in the app. Create their login here and send it to them. On first sign-in they set their own password, add their photo and their car (Small, Medium or Van).</p>
       <form id="addDrv" class="grid2">
         <div><label>Full name</label><input class="input" name="full_name" required></div>
         <div><label>Email</label><input class="input" name="email" type="email" required></div>
         <div><label>Cellphone</label><input class="input" name="phone" type="tel" required placeholder="072 123 4567"></div>
         <div><label>Temporary password</label><div class="row"><input class="input" name="password" required minlength="8" value="${tempPassword()}"><button type="button" class="btn sm ghost" id="regen">New</button></div></div>
+        <div><label>Area</label><select class="input" name="region">${REGIONS().map((r) => `<option value="${r.id}" ${(adminRegion() || S.region?.id) === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>
         <div style="align-self:end"><button class="btn">Create driver login</button></div>
       </form><div id="newDrv"></div></div>
-    <div class="panel tablewrap"><h3>Drivers (${(drivers || []).length})</h3><table><thead><tr><th></th><th>Name</th><th>Phone</th><th>Email</th><th>Licence</th><th>Car</th><th>Status</th><th></th></tr></thead><tbody>
+    <div class="panel tablewrap"><h3>Drivers (${(drivers || []).length})</h3><table><thead><tr><th></th><th>Name</th>${showReg ? '<th>Area</th>' : ''}<th>Phone</th><th>Email</th><th>Licence</th><th>Car</th><th>Status</th><th></th></tr></thead><tbody>
       ${(drivers || []).map((d) => { const c = carOf(d.id); return `<tr>
         <td>${photoOrInitials(d.avatar_url, d.full_name, 'avatar sm')}</td>
-        <td><b>${esc(d.full_name)}</b></td><td>${esc(d.phone)}</td><td>${esc(d.email)}</td>
+        <td><b>${esc(d.full_name)}</b></td>${showReg ? `<td>${own ? `<select class="input" style="padding:6px" data-reg="${d.id}">${REGIONS().map((r) => `<option value="${r.id}" ${d.region === r.id ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select>` : esc(regionName(d.region))}</td>` : ''}<td>${esc(d.phone)}</td><td>${esc(d.email)}</td>
         <td>${d.license_path ? `<button class="link small" data-lic="${esc(d.license_path)}">View licence</button><div class="tiny">${licExpiry(d.license_expiry)}</div>` : '<span class="muted small">Not uploaded</span>'}</td>
         <td>${c ? `<div class="row" style="gap:8px">${c.photo_url ? `<img class="car-thumb" src="${esc(c.photo_url)}" alt="">` : ''}<div><span class="plate">${esc(c.plate)}</span><div class="tiny muted">${esc(c.color)} ${esc(c.make)} ${esc(c.model)} · ${sizeText(c)}</div></div></div>` : '<span class="muted">Not added yet</span>'}</td>
         <td>${stage(d)}</td>
-        <td class="row" style="gap:6px;justify-content:flex-end"><button class="btn sm ghost" data-reset="${d.id}" data-name="${esc(d.full_name)}" data-email="${esc(d.email)}" data-phone="${esc(d.phone)}">Reset password</button>
-          <button class="btn sm ghost" data-susp="${d.id}" data-a="${d.is_active}">${d.is_active ? 'Suspend' : 'Reactivate'}</button></td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">No drivers yet. Create a driver login above.</td></tr>'}
+        <td class="row" style="gap:6px;justify-content:flex-end">${own ? `<button class="btn sm ghost" data-reset="${d.id}" data-name="${esc(d.full_name)}" data-email="${esc(d.email)}" data-phone="${esc(d.phone)}">Reset password</button>
+          <button class="btn sm ghost" data-susp="${d.id}" data-a="${d.is_active}">${d.is_active ? 'Suspend' : 'Reactivate'}</button>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">No drivers yet. Create a driver login above.</td></tr>'}
     </tbody></table></div>`;
 
   const showLogin = (name, email, phone, pw, title) => {
@@ -77,7 +80,7 @@ async function adminDrivers(m) {
     const f = Object.fromEntries(new FormData(e.target));
     const btn = e.target.querySelector('.btn:not(.ghost)'); btn.disabled = true; btn.textContent = 'Creating…';
     try {
-      await adminCall({ action: 'create_user', role: 'driver', full_name: f.full_name.trim(), email: f.email.trim(), phone: f.phone.trim(), password: f.password });
+      await adminCall({ action: 'create_user', role: 'driver', full_name: f.full_name.trim(), email: f.email.trim(), phone: f.phone.trim(), password: f.password, region: f.region });
       toast('Driver login created');
       await adminDrivers(m);
       showLogin(f.full_name.trim(), f.email.trim().toLowerCase(), f.phone.trim(), f.password, `Login created for ${f.full_name.trim()}. Send it to them:`);
@@ -92,6 +95,10 @@ async function adminDrivers(m) {
       showLogin(b.dataset.name, b.dataset.email, b.dataset.phone, pw, `New temporary password for ${b.dataset.name}:`);
     } catch (err) { toast(errMsg(err), true); }
   }));
+  $$('[data-reg]').forEach((s) => (s.onchange = async () => {
+    const { error } = await sb.from('profiles').update({ region: s.value }).eq('id', s.dataset.reg);
+    error ? toast(errMsg(error), true) : toast(`Driver moved to ${regionName(s.value)}`);
+  }));
   $$('[data-susp]').forEach((b) => (b.onclick = async () => {
     const active = b.dataset.a === 'true';
     const { error } = await sb.from('profiles').update({ is_active: !active }).eq('id', b.dataset.susp);
@@ -102,12 +109,14 @@ async function adminDrivers(m) {
 }
 
 async function adminCars(m) {
-  const [{ data: cars }, { data: drivers }] = await Promise.all([
+  let [{ data: cars }, { data: drivers }] = await Promise.all([
     sb.from('vehicles').select('*').order('created_at'),
-    sb.from('profiles').select('id,full_name').eq('role', 'driver').order('full_name'),
+    byRegion(sb.from('profiles').select('id,full_name,region').eq('role', 'driver').order('full_name')),
   ]);
-  m.innerHTML = `<h2>Cars</h2>
-    <div class="panel"><h3>Add a car</h3><form id="car" class="grid2">
+  const own = isOwner(), mine = new Set((drivers || []).map((d) => d.id));
+  if (adminRegion()) cars = (cars || []).filter((c) => mine.has(c.driver_id) || (own && !c.driver_id));
+  m.innerHTML = `<h2>Cars · ${esc(regionLabel())}</h2>
+    <div class="panel" ${own ? '' : 'style="display:none"'}><h3>Add a car</h3><form id="car" class="grid2">
       <div><label>Make</label><input class="input" name="make" required placeholder="Toyota"></div>
       <div><label>Model</label><input class="input" name="model" required placeholder="Corolla Quest"></div>
       <div><label>Colour</label><input class="input" name="color" placeholder="White"></div>
@@ -116,9 +125,9 @@ async function adminCars(m) {
       <div style="align-self:end"><button class="btn sun">Add car</button></div></form></div>
     <div class="panel tablewrap"><h3>Fleet (${(cars || []).length})</h3><table><thead><tr><th>Plate</th><th>Car</th><th>Size</th><th>Driver</th><th>Active</th><th></th></tr></thead><tbody>
       ${(cars || []).map((c) => `<tr><td><span class="plate">${esc(c.plate)}</span></td><td>${esc(c.color)} ${esc(c.make)} ${esc(c.model)}</td><td>${sizeText(c)}</td>
-        <td><select class="input" style="padding:7px" data-assign="${c.id}"><option value="">— none —</option>${(drivers || []).map((d) => `<option value="${d.id}" ${c.driver_id === d.id ? 'selected' : ''}>${esc(d.full_name)}</option>`).join('')}</select></td>
+        <td><select class="input" style="padding:7px" data-assign="${c.id}" ${own ? '' : 'disabled'}><option value="">— none —</option>${(drivers || []).map((d) => `<option value="${d.id}" ${c.driver_id === d.id ? 'selected' : ''}>${esc(d.full_name)}</option>`).join('')}</select></td>
         <td>${c.is_active ? '<span class="pill green">Active</span>' : '<span class="pill red">Off road</span>'}</td>
-        <td><button class="btn sm ghost" data-act="${c.id}" data-a="${c.is_active}">${c.is_active ? 'Take off road' : 'Put on road'}</button></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No cars yet. Drivers add their own car after they register, or add one here.</td></tr>'}
+        <td>${own ? `<button class="btn sm ghost" data-act="${c.id}" data-a="${c.is_active}">${c.is_active ? 'Take off road' : 'Put on road'}</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No cars yet. Drivers add their own car after they register, or add one here.</td></tr>'}
     </tbody></table></div>`;
   $('#car').onsubmit = async (e) => {
     e.preventDefault();
@@ -164,10 +173,10 @@ async function adminSettings(m) {
       <div class="panel"><h3>Your share</h3><div class="grid2">${f('commission_pct', 'Umdriveni commission %', '0.5', 'Uber takes about 25%. The driver keeps the rest.')}</div></div>
       <div class="panel"><h3>Wallet change (cash trips)</h3><p class="small muted" style="margin:-6px 0 14px">When a driver has no change, the change goes into the rider's Umdriveni wallet. The driver keeps the cash and hands it over when you settle up. These limits stop a driver from holding too much.</p>
         <div class="grid2">${f('max_change_credit', 'Most change per trip (R)', '1')}${f('driver_daily_change_limit', 'Most change per driver per day (R)', '1')}</div></div>
-      <div class="panel"><h3>Service area</h3><p class="small muted" style="margin:-6px 0 14px">Rides can only start and end inside this circle around Sterkspruit.</p>
-        <div class="grid2">${f('center_lat', 'Centre latitude', '0.0001')}${f('center_lng', 'Centre longitude', '0.0001')}${f('radius_km', 'Radius (km)', '0.5')}</div></div>
       <button class="btn sun">Save settings</button>
     </form>
+    <div class="panel" style="margin-top:18px" id="regPanel"></div>
+    <div class="panel" id="partnerPanel"></div>
     <div class="panel" style="margin-top:18px" id="yocoPanel"><h3>Card payments (Yoco)</h3><p class="small muted">Checking…</p></div>`;
   const yocoPanel = async () => {
     const { data } = await yocoCall({ action: 'status' });
@@ -185,6 +194,7 @@ async function adminSettings(m) {
     });
   };
   yocoPanel();
+  regionsPanel();
   const example = () => {
     const v = Object.fromEntries(new FormData($('#sf'))); const n = (k) => +v[k] || 0;
     const ex = (km, min) => Math.round(Math.max(n('min_fare'), n('base_fare') + n('per_km') * km + n('per_min') * min) + n('booking_fee'));
@@ -367,4 +377,55 @@ async function adminPromos(m) {
     btn.disabled = false; btn.textContent = 'Publish poster';
   };
   load();
+}
+
+
+// ---------- Areas (regions) and partner companies
+async function regionsPanel() {
+  const [{ data: regs }, { data: partners }] = await Promise.all([
+    sb.from('regions').select('*').order('sort'),
+    sb.from('profiles').select('*').eq('role', 'partner').order('created_at'),
+  ]);
+  const box = $('#regPanel'); if (!box) return;
+  box.innerHTML = `<h3>Areas</h3><p class="small muted" style="margin:-6px 0 14px">Rides start inside one of these circles. Drivers only get ride requests from their own area. The driver drives out from the area's centre, so that's where the fare is counted from. A partner company that runs an area gets its share of every completed fare there, taken from your commission.</p>
+    ${(regs || []).map((r) => `<form class="grid3 reg-row" data-rid="${r.id}">
+      <div><label>Name</label><input class="input" name="name" value="${esc(r.name)}" required></div>
+      <div><label>Centre latitude</label><input class="input" name="center_lat" type="number" step="0.00001" value="${r.center_lat}"></div>
+      <div><label>Centre longitude</label><input class="input" name="center_lng" type="number" step="0.00001" value="${r.center_lng}"></div>
+      <div><label>Radius (km)</label><input class="input" name="radius_km" type="number" step="0.5" value="${r.radius_km}"></div>
+      <div><label>Partner company</label><input class="input" name="partner_name" value="${esc(r.partner_name || '')}" placeholder="None"></div>
+      <div><label>Partner share (% of each fare)</label><input class="input" name="partner_share_pct" type="number" step="0.5" min="0" max="${S.settings.commission_pct}" value="${r.partner_share_pct}"></div>
+      <div style="align-self:end"><button class="btn sm">Save ${esc(r.name)}</button></div></form>`).join('')}`;
+  $$('.reg-row', box).forEach((f) => (f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(f));
+    const row = { name: v.name.trim(), center_lat: +v.center_lat, center_lng: +v.center_lng, radius_km: +v.radius_km, partner_name: v.partner_name.trim() || null, partner_share_pct: +v.partner_share_pct || 0 };
+    if (row.partner_share_pct > +S.settings.commission_pct) return toast(`The partner share can't be more than your ${S.settings.commission_pct}% commission`, true);
+    const { error } = await sb.from('regions').update(row).eq('id', f.dataset.rid);
+    if (error) return toast(errMsg(error), true);
+    Object.assign(regionById(f.dataset.rid) || {}, row); toast('Area saved');
+  }));
+  const pbox = $('#partnerPanel');
+  const { data: invites } = await sb.from('partner_invites').select('*').order('created_at', { ascending: false });
+  const site = 'https://www.umdriveni.app';
+  const inviteText = (i) => `Hi ${i.company_name},\n\nYou're invited to run Umdriveni in ${regionName(i.region)} as our area partner.\n\nCreate your partner profile here:\n${site}/partner?email=${encodeURIComponent(i.email)}&code=${i.code}\n\nEmail: ${i.email}\nInvite code: ${i.code}\n\nFill in your details and choose your own password. You'll then see your area's ride requests, trips, drivers, cars, places and your earnings.\n\nUmdriveni`;
+  pbox.innerHTML = `<h3>Partner admins</h3><p class="small muted" style="margin:-6px 0 14px">A partner company runs an area for you. Invite them by email: they open the link, fill in their own details and choose their own password. After that they see only their area: ride requests, trips, their earnings, drivers, cars (view only), places (they can add) and the live map. No riders, money settings, wallets, posters or other areas.</p>
+    <div class="stack">${(partners || []).map((p) => `<div class="kv"><span><b>${esc(p.full_name)}</b> · ${esc(p.email)} · ${esc(p.phone || '')}</span><span><span class="pill green">${esc(regionName(p.region))}</span> <button class="btn sm ghost" data-psusp="${p.id}" data-a="${p.is_active}">${p.is_active ? 'Suspend' : 'Reactivate'}</button></span></div>`).join('')}
+      ${(invites || []).filter((i) => !i.used_at).map((i) => `<div class="kv"><span><b>${esc(i.company_name)}</b> · ${esc(i.email)} · <span class="pill">Invite code ${esc(i.code)}</span></span><span><span class="pill">${esc(regionName(i.region))} · waiting to sign up</span> <button class="btn sm ghost" data-icopy="${esc(i.email)}">Copy invite</button> <a class="btn sm ghost" href="mailto:${esc(i.email)}?subject=${encodeURIComponent('Your Umdriveni partner invite')}&body=${encodeURIComponent(inviteText(i))}">Email invite</a> <button class="btn sm ghost" data-idel="${esc(i.email)}">Cancel</button></span></div>`).join('')}
+      ${!(partners || []).length && !(invites || []).some((i) => !i.used_at) ? '<p class="muted small">No partner admins yet.</p>' : ''}</div>
+    <form id="addInvite" class="grid3" style="margin-top:14px">
+      <div><label>Company name</label><input class="input" name="company_name" required></div>
+      <div><label>Email</label><input class="input" name="email" type="email" required></div>
+      <div><label>Area</label><select class="input" name="region">${(regs || []).map((r) => `<option value="${r.id}" ${r.id === 'aliwal' ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>
+      <div style="align-self:end"><button class="btn sun">Create invite</button></div></form>`;
+  $$('[data-psusp]', pbox).forEach((b) => (b.onclick = async () => { const { error } = await sb.from('profiles').update({ is_active: b.dataset.a !== 'true' }).eq('id', b.dataset.psusp); if (error) return toast(errMsg(error), true); regionsPanel(); }));
+  $$('[data-icopy]', pbox).forEach((b) => (b.onclick = () => { navigator.clipboard.writeText(inviteText(invites.find((i) => i.email === b.dataset.icopy))); toast('Invite copied: paste it in an email or WhatsApp'); }));
+  $$('[data-idel]', pbox).forEach((b) => (b.onclick = async () => { if (!confirm('Cancel this invite?')) return; const { error } = await sb.from('partner_invites').delete().eq('email', b.dataset.idel); error ? toast(errMsg(error), true) : regionsPanel(); }));
+  $('#addInvite').onsubmit = async (e) => {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.target));
+    const { error } = await sb.from('partner_invites').upsert({ email: f.email.trim().toLowerCase(), company_name: f.company_name.trim(), region: f.region, used_at: null, used_by: null });
+    if (error) return toast(errMsg(error), true);
+    await regionsPanel(); toast('Invite created: send it with Email invite or Copy invite');
+  };
 }

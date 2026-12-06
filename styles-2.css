@@ -342,3 +342,6 @@ body:has(.apply){position:static;overflow:auto}
 .menu.zk{max-height:88dvh;overflow:auto}
 .promo-row{display:flex;gap:14px;align-items:flex-start;padding:10px 0;border-bottom:1px solid var(--line-2)}
 .promo-row img{width:64px;height:90px;object-fit:cover;border-radius:8px}
+.grid2.tight{grid-template-columns:1fr 1fr!important;gap:0 10px}
+.region-pick{display:flex;align-items:center;gap:6px;margin-right:6px}.region-pick select{padding:6px 10px;width:auto}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:10px 12px}.reg-row{padding:12px 0;border-bottom:1px solid var(--line,#eee)}@media(max-width:760px){.grid3{grid-template-columns:1fr}}

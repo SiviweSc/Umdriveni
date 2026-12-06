@@ -10,11 +10,15 @@ async function boot() {
   if (!configured) return renderSetup();
   app.innerHTML = `<div class="splash">${I.mark}<h1>UMDRIVENI</h1><p>Move with confidence</p></div>`;
   const minSplash = new Promise((r) => setTimeout(r, 1100));
-  const [{ data }, { data: { session } }] = await Promise.all([
+  const [{ data }, { data: { session } }, { data: regs }] = await Promise.all([
     sb.from('settings').select('*').eq('id', 1).single(),
     sb.auth.getSession(),
+    sb.from('regions').select('*').eq('active', true).order('sort'),
   ]);
   S.settings = data || { currency: 'ZAR', center_lat: -30.5243, center_lng: 27.3669, radius_km: 12, base_fare: 5, per_km: 7.5, per_min: 0.75, min_fare: 25, booking_fee: 0, commission_pct: 25 };
+  S.regions = regs || [];
+  S.adminRegion = seen('umd_admin_region') || '';
+  setRegion(regionById(seen('umd_region')) || S.regions[0]);
   S.session = session;
   await minSplash;
   sb.auth.onAuthStateChange((evt, session) => {
@@ -34,6 +38,7 @@ async function route_() {
   const trip = new URLSearchParams(location.search).get('trip');
   if (trip) return renderTrip(trip); // shared live-trip page, no sign-in needed
   if (/^\/apply\/?$/.test(location.pathname) || pp.has('apply')) return renderApply(); // apply to drive, no sign-in needed
+  if (!S.session && (/^\/partner\/?$/.test(location.pathname) || pp.has('partner'))) return renderAuth('register', 'partner'); // area partner company sign-up
   if (!S.session) {
     S.profile = null;
     return seen('umd_welcomed') ? renderAuth() : renderWelcome();
@@ -47,14 +52,17 @@ async function route_() {
   if (!profile) return renderMessage('We could not load your account', 'Please sign out and try again.');
   if (!profile.is_active) return renderMessage('Account suspended', 'Your Umdriveni account has been suspended. Contact the Umdriveni office for help.');
   refreshPush();
-  if (profile.role === 'driver' && profile.must_change_password) return renderSetPassword();
+  if (['driver', 'partner'].includes(profile.role) && profile.must_change_password) return renderSetPassword();
   if (profile.role !== 'admin' && profile.terms_version !== TERMS_VERSION) return renderTermsGate();
-  if (profile.role === 'rider' && !profile.avatar_url) return renderPhotoGate();
+  if (/^\/partner\/?$/.test(location.pathname)) history.replaceState(null, '', '/');
+  if (profile.role === 'rider' && !profile.avatar_url && !seen('umd_photo_skip_' + profile.id)) return renderPhotoGate();
   if (profile.role === 'admin' && !isDesktop()) { S.view = null; return renderAdminMobile(); }
   if (profile.role === 'admin' && new URLSearchParams(location.search).get('alerts')) { adminTab = 'requests'; S.view = 'admin'; history.replaceState(null, '', location.pathname); }
   const def = profile.role === 'admin' ? 'admin' : profile.role === 'driver' ? 'driver' : 'rider';
   if (!S.view || (S.view === 'admin' && profile.role !== 'admin') || (S.view === 'driver' && profile.role !== 'driver')) S.view = def;
   if (S.view === 'admin') return renderAdmin();
+  if (profile.region && ['driver', 'partner'].includes(profile.role)) setRegion(regionById(profile.region));
+  if (profile.role === 'partner') return renderAdmin();
   setTimeout(() => { loadPromos().catch(() => {}); showPopupPromo().catch(() => {}); }, 1500);
   if (S.view === 'driver') return renderDriver();
   return renderRider();
@@ -68,7 +76,7 @@ function renderWelcome() {
     </picture>
     <div class="copy">
       <h1>Your journey<br>starts here.</h1>
-      <p>Simple rides around Sterkspruit.<br>See your price before you go.</p>
+      <p>Simple rides around Sterkspruit and Aliwal North.<br>See your price before you go.</p>
       <button class="btn block" id="go">Get Started</button>
       <button class="btn ghost block" id="drv" style="margin-top:10px">I'm an Umdriveni driver</button>
       <p class="small" style="margin:12px 0 0;text-align:center">Want to drive with us? <a class="link" href="/apply" id="applyLink">Apply to drive</a></p>
@@ -137,7 +145,7 @@ function renderSetup() {
 const isDesktop = () => innerWidth >= 900;
 const POWERED = 'Powered by <a href="https://umvemnyama.co.za" target="_blank" rel="noopener" class="pw">Umvemnyama Group</a>';
 const footer = () => `<footer class="site-foot">
-  <span>© ${new Date().getFullYear()} Umdriveni · Sterkspruit · ${POWERED}</span>
+  <span>© ${new Date().getFullYear()} Umdriveni · Sterkspruit · Aliwal North · ${POWERED}</span>
   <span class="foot-links"><a href="privacy.html">Privacy</a><a href="terms.html">Terms</a><button class="link desk" data-foot="driver">Driver sign in</button><button class="link desk" data-foot="admin">Admin</button></span>
 </footer>`;
 function bindFooter() {
@@ -148,13 +156,15 @@ function bindFooter() {
 function renderAuth(mode, who = 'rider') {
   if (who === true) who = 'driver';
   if (who === false || !who) who = 'rider';
-  if (who !== 'rider') mode = 'signin'; // drivers and admin can't register in the app
+  if (who !== 'rider' && who !== 'partner') mode = 'signin'; // drivers and admin can't register in the app
+  if (who === 'partner') mode = 'register';
   mode = mode || 'signin';
   const params = new URLSearchParams(location.search);
-  const title = who === 'admin' ? 'Admin sign in' : who === 'driver' ? 'Driver sign in' : mode === 'register' ? 'Create your account' : 'Welcome back';
-  const sub = who === 'admin' ? 'Manage Umdriveni drivers, cars, rides and rates.'
+  const title = who === 'partner' ? 'Create your partner profile' : who === 'admin' ? 'Admin sign in' : who === 'driver' ? 'Driver sign in' : mode === 'register' ? 'Create your account' : 'Welcome back';
+  const sub = who === 'partner' ? 'For companies that run Umdriveni in an area. Use the email and invite code the Umdriveni office sent you. You\'ll fill in your own details and choose your own password.'
+    : who === 'admin' ? 'Manage Umdriveni drivers, cars, rides and rates.'
     : who === 'driver' ? 'Use the email and temporary password the Umdriveni office gave you. You\'ll set your own password next.'
-    : mode === 'register' ? 'Register once to start riding around Sterkspruit.' : 'Sign in to request your ride.';
+    : mode === 'register' ? `Register once to start riding around ${areaNames()}.` : 'Sign in to request your ride.';
   app.innerHTML = `
   <div class="auth"><div class="auth-card">
     <div class="auth-head"><button class="circle" id="back" aria-label="Back">${I.back}</button></div>
@@ -164,18 +174,19 @@ function renderAuth(mode, who = 'rider') {
     ${who === 'rider' ? `<div class="tabs"><button data-m="signin" class="${mode === 'signin' ? 'on' : ''}">Sign in</button><button data-m="register" class="${mode === 'register' ? 'on' : ''}">Register</button></div>` : ''}
     <form id="authForm" autocomplete="on">
       ${mode === 'register' ? `
-        <div class="field"><label>Full name</label><input class="input" name="full_name" required autocomplete="name"></div>
+        <div class="grid2 tight"><div class="field"><label>Name</label><input class="input" name="first_name" required autocomplete="given-name"></div><div class="field"><label>Surname</label><input class="input" name="last_name" required autocomplete="family-name"></div></div>
         <div class="field"><label>Cellphone number</label><input class="input" name="phone" type="tel" required placeholder="072 123 4567" autocomplete="tel"></div>
         <div class="field"><label>Date of birth</label><input class="input" name="date_of_birth" type="date" required max="${adultMaxDate(18)}" min="1920-01-01" autocomplete="bday">
           <div class="tiny muted" style="margin-top:4px">You must be 18 or older to use Umdriveni.</div></div>` : ''}
       <div class="field"><label>Email</label><input class="input" name="email" type="email" required autocomplete="email" inputmode="email" value="${esc(params.get('email') || '')}"></div>
+      ${who === 'partner' ? `<div class="field"><label>Invite code</label><input class="input" name="invite_code" required maxlength="12" autocomplete="off" style="text-transform:uppercase;letter-spacing:.12em" value="${esc(params.get('code') || '')}" placeholder="6 letters / numbers"></div>` : ''}
       <div class="field"><label>${who === 'driver' ? 'Password (temporary password the first time)' : 'Password'}</label><input class="input" name="password" type="password" required minlength="6" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}"></div>
       <div id="authMsg"></div>
       ${mode === 'register' ? '<p class="tiny muted" style="margin:0 2px 12px">By creating an account you agree to the <a href="terms.html" target="_blank">Terms</a> and <a href="privacy.html" target="_blank">Privacy notice</a>.</p>' : ''}
-      <button class="btn block" type="submit">${mode === 'register' ? 'Create account' : 'Sign in'}</button>
+      <button class="btn block" type="submit">${who === 'partner' ? 'Create partner profile' : mode === 'register' ? 'Create account' : 'Sign in'}</button>
       ${mode === 'signin' && who !== 'driver' ? '<p class="small" style="text-align:center;margin-top:16px"><button type="button" class="link" id="forgot">Forgot password?</button></p>' : ''}
       ${who === 'driver' ? '<p class="small muted" style="text-align:center;margin-top:16px">Forgot your password? Ask the Umdriveni office to reset it.</p><p class="small" style="text-align:center;margin-top:8px">Not driving with us yet? <a class="link" href="/apply" id="applyLink2">Apply to drive</a></p>' : ''}
-      <p class="small muted" style="text-align:center;margin-top:18px">${who === 'admin' ? '<button type="button" class="link" id="swap">Back to rider sign in</button>' : who !== 'rider'
+      <p class="small muted" style="text-align:center;margin-top:18px">${who === 'partner' ? 'Already set up? <button type="button" class="link" id="swap">Sign in</button>' : who === 'admin' ? '<button type="button" class="link" id="swap">Back to rider sign in</button>' : who !== 'rider'
         ? 'Not a driver? <button type="button" class="link" id="swap">Ride with Umdriveni</button>'
         : 'Driving for Umdriveni? <button type="button" class="link" id="swap">Driver sign in</button>'}</p>
     </form>
@@ -183,7 +194,7 @@ function renderAuth(mode, who = 'rider') {
   bindFooter();
   $('#back').onclick = renderWelcome;
   $$('[data-m]').forEach((b) => (b.onclick = () => renderAuth(b.dataset.m, who)));
-  $('#swap').onclick = () => renderAuth('signin', who === 'rider' ? 'driver' : 'rider');
+  $('#swap').onclick = () => { if (who === 'partner') history.replaceState(null, '', '/'); renderAuth('signin', who === 'rider' ? 'driver' : 'rider'); };
   $('#applyLink2') && ($('#applyLink2').onclick = (e) => { e.preventDefault(); goApply(); });
   const msg = (t, k = '') => ($('#authMsg').innerHTML = `<div class="notice ${k}" style="margin-bottom:14px">${esc(t)}</div>`);
   $('#forgot') && ($('#forgot').onclick = async () => {
@@ -201,10 +212,12 @@ function renderAuth(mode, who = 'rider') {
         const { error } = await sb.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
         if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong email or password' : error.message);
       } else {
+        if (!f.first_name?.trim() || !f.last_name?.trim()) throw new Error('Please enter your name and surname.');
         if (!f.date_of_birth || ageFrom(f.date_of_birth) < 18) throw new Error('You must be 18 or older to use Umdriveni.');
+        f.full_name = `${f.first_name.trim()} ${f.last_name.trim()}`.replace(/\s+/g, ' ');
         // create the rider account without any email (no rate limit), then sign straight in
         const { data, error } = await sb.functions.invoke('register', {
-          body: { email: f.email.trim(), password: f.password, full_name: f.full_name.trim(), phone: f.phone.trim(), date_of_birth: f.date_of_birth },
+          body: { email: f.email.trim(), password: f.password, full_name: f.full_name.trim(), phone: f.phone.trim(), date_of_birth: f.date_of_birth, ...(who === 'partner' ? { invite_code: (f.invite_code || '').trim() } : {}) },
         });
         if (error || data?.error) {
           let m = data?.error || error?.message;
@@ -258,7 +271,7 @@ function renderTermsGate() {
     <h2 style="margin-top:14px">Before you ${p.role === 'driver' ? 'drive' : 'ride'}</h2>
     <p class="muted" style="margin:0 0 16px;font-weight:600">Please read and accept the Umdriveni terms. The main points:</p>
     <ul class="terms-list">
-      <li><b>Sterkspruit only.</b> Pickups and drop-offs must be inside the service area.</li>
+      <li><b>Sterkspruit and Aliwal North only.</b> Pickups and drop-offs must be inside a service area.</li>
       <li><b>18 or older</b>, with your real name and a photo so drivers recognise you.</li>
       <li><b>Fixed price you accept by sliding</b>, paid upfront at pickup (card in the app or cash) before the trip starts.</li>
       <li><b>No change?</b> It goes to your Umdriveni wallet for your next trip.</li>
@@ -387,23 +400,25 @@ function renderPhotoGate() {
   app.innerHTML = `<div class="auth"><div class="auth-card">
     ${I.mark}
     <h2 style="margin-top:14px">Add your photo</h2>
-    <p class="muted" style="margin:0 0 18px;font-weight:600">Your driver sees your photo when they arrive, so they know it's you — and you know they're picking up the right person.</p>
-    <label class="photo-pick" id="pick">
-      <span id="pp">${photoOrInitials('', S.profile.full_name, 'avatar xl')}</span>
-      <span class="btn ghost sm" style="margin-top:12px">Take or choose a photo</span>
-      <input type="file" accept="image/*" capture="user" id="pf" hidden>
-    </label>
+    <p class="muted" style="margin:0 0 18px;font-weight:600">Your driver sees your photo when they arrive, so they know it's you. It's optional: you can skip it and add one later under Profile.</p>
+    <div class="photo-pick"><span id="pp">${photoOrInitials('', S.profile.full_name, 'avatar xl')}</span>
+      <div class="row" style="gap:8px;margin-top:12px;justify-content:center;flex-wrap:wrap">
+        <label class="btn ghost sm">📷 Take a selfie<input type="file" accept="image/*" capture="user" class="pf" hidden></label>
+        <label class="btn ghost sm">🖼️ Choose from gallery<input type="file" accept="image/*" class="pf" hidden></label>
+      </div></div>
     <ul class="tips small muted"><li>Show your face clearly</li><li>No sunglasses, no group photos</li></ul>
     <button class="btn block" id="go" disabled>Continue</button>
+    <button class="btn block ghost" id="skip" style="margin-top:10px">Skip for now</button>
     <p class="small" style="text-align:center;margin-top:16px"><button type="button" class="link" id="so">Sign out</button></p>
   </div></div>`;
   $('#so').onclick = () => sb.auth.signOut();
-  $('#pf').onchange = async (e) => {
+  $('#skip').onclick = () => { seen('umd_photo_skip_' + S.profile.id, '1'); route_(); };
+  $$('.pf').forEach((inp) => (inp.onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     $('#pp').innerHTML = '<div class="avatar xl"><span class="spin"></span></div>'; $('#go').disabled = true;
     try { url = await uploadPhoto(f, 'avatar'); $('#pp').innerHTML = photoOrInitials(url, '', 'avatar xl'); $('#go').disabled = false; }
     catch (err) { toast('Photo upload failed: ' + errMsg(err), true); $('#pp').innerHTML = photoOrInitials('', S.profile.full_name, 'avatar xl'); }
-  };
+  }));
   $('#go').onclick = async () => {
     $('#go').disabled = true;
     const { error } = await sb.from('profiles').update({ avatar_url: url }).eq('id', S.profile.id);
@@ -424,14 +439,15 @@ function renderApply() {
     </header>
     <section class="apply-hero">
       <h1>Drive with Umdriveni</h1>
-      <p>Earn by giving safe rides around Sterkspruit. Fill in the form and upload your documents. If your application is successful, we'll call you for an <b>interview</b>.</p>
+      <p>Earn by giving safe rides around Sterkspruit and Aliwal North. Fill in the form and upload your documents. If your application is successful, we'll call you for an <b>interview</b>.</p>
       <div class="apply-steps"><span><b>1</b>Apply online</span><span><b>2</b>We check your documents</span><span><b>3</b>Interview</span><span><b>4</b>Start driving</span></div>
     </section>
     <form id="ap" class="apply-form" novalidate>
       <input type="text" name="website" tabindex="-1" autocomplete="off" class="hp" aria-hidden="true">
       <h3>About you</h3>
       <div class="grid2">
-        <div class="field"><label>Full name</label><input class="input" name="full_name" required autocomplete="name"></div>
+        <div class="field"><label>Name</label><input class="input" name="first_name" required autocomplete="given-name"></div>
+        <div class="field"><label>Surname</label><input class="input" name="last_name" required autocomplete="family-name"></div>
         <div class="field"><label>ID number</label><input class="input" name="id_number" required inputmode="numeric" maxlength="13" pattern="\\d{13}" placeholder="13 digits"></div>
         <div class="field"><label>Date of birth</label><input class="input" type="date" name="date_of_birth" required max="${adultMaxDate(21)}" min="1940-01-01"><div class="tiny muted" style="margin-top:4px">You must be 21 or older.</div></div>
         <div class="field"><label>Cellphone number</label><input class="input" type="tel" name="phone" required autocomplete="tel" placeholder="072 123 4567"></div>
@@ -473,7 +489,6 @@ function renderApply() {
         ${file('cv', 'Your CV', 'PDF, Word or photo', true)}
         ${file('id_copy', 'Copy of your ID', 'Both sides of a smart ID card')}
         ${file('licence', "Driver's licence", 'Front and back')}
-        ${file('police_clearance', 'Police clearance certificate', 'Or proof that you applied for one at SAPS')}
         ${file('prdp', 'PrDP (optional)', 'If you have one')}
         ${file('photo', 'A photo of yourself', 'Clear face, no sunglasses')}
       </div>
@@ -502,8 +517,10 @@ function renderApply() {
     }
     if (ageFrom(form.date_of_birth.value) < 21) return msg('You need to be 21 or older to drive for Umdriveni.');
     const fd = new FormData(form);
+    fd.set('full_name', `${form.first_name.value.trim()} ${form.last_name.value.trim()}`);
+    fd.delete('first_name'); fd.delete('last_name');
     // shrink big photos before sending
-    for (const k of ['id_copy', 'licence', 'police_clearance', 'prdp', 'photo', 'cv']) {
+    for (const k of ['id_copy', 'licence', 'prdp', 'photo', 'cv']) {
       const f = fd.get(k);
       if (f instanceof File && f.size) {
         if (f.size > 10 * 1024 * 1024 && !f.type.startsWith('image/')) return msg(`${k.replace('_', ' ')} is too big (max 10 MB)`);

@@ -89,7 +89,8 @@ async function renderRider() {
   // set pickup or destination; works out the price once both are set
   const choose = async (p, which) => {
     if (which === 'pickup' && p) S.me = { lat: p.lat, lng: p.lng };
-    if (!inArea(p)) return toast('That spot is outside the Sterkspruit area (dotted circle). Umdriveni only drives inside it.', true);
+    if (!inArea(p)) return toast(`That spot is outside the Umdriveni areas (dotted circles: ${areaNames()}).`, true);
+    if (which === 'pickup') { const g = regionOf(p); if (g && g.id !== S.region?.id) { setRegion(g); seen('umd_region', g.id); } }
     const other = which === 'pickup' ? st.dropoff : st.pickup;
     if (other && distKm(other, p) < 0.15) return toast(`That's the same place as your ${which === 'pickup' ? 'destination' : 'pickup'}. Choose a different spot.`, true);
     p = { lat: p.lat, lng: p.lng, name: p.name || 'Finding the name…', icon: p.icon };
@@ -118,6 +119,7 @@ async function renderRider() {
     try {
       const f = await locateMe((x) => { showMe(x); if (!st.pickup && inArea(x)) map.setView([x.lat, x.lng], 16); });
       showMe(f); st.gps = 'idle'; paintGpsRow();
+      { const g = regionOf(f); if (g && g.id !== S.region?.id) { setRegion(g); seen('umd_region', g.id); loadFreq(true); } }
       if (!inArea(f)) { st.outside = true; closeSearch(); paint(); return; } // not in Sterkspruit: offer to book for someone
       st.outside = false; closeSearch();
       if (f.acc > 80) {
@@ -143,7 +145,7 @@ async function renderRider() {
   const updateCentreLabel = () => {
     const c = map.getCenter(), p = { lat: c.lat, lng: c.lng };
     const lbl = $('#cpLabel'), conf = $('#cpOk');
-    if (!inArea(p)) { lbl.textContent = 'Outside the Sterkspruit area'; lbl.classList.add('bad'); if (conf) conf.disabled = true; return; }
+    if (!inArea(p)) { lbl.textContent = 'Outside the Umdriveni areas'; lbl.classList.add('bad'); if (conf) conf.disabled = true; return; }
     lbl.classList.remove('bad'); if (conf) conf.disabled = false;
     lbl.textContent = 'Finding the name…';
     clearTimeout(cpT); cpT = setTimeout(async () => { const n = await placeLabel(p); const cc = map.getCenter(); if (Math.abs(cc.lat - c.lat) < 1e-6 && Math.abs(cc.lng - c.lng) < 1e-6) { lbl.textContent = n; st.mapName = n; } }, 450);
@@ -226,8 +228,8 @@ async function renderRider() {
       const sections = [
         ['Your frequent spots', take(fq.mine.map((x) => ({ ...x, icon: '⭐', sub: `You've been here ${x.uses} times` })))],
         ['Recent', take(getRecent().map((r) => ({ ...r, sub: 'Recent' })))],
-        ['Frequently used in Sterkspruit', take(fq.all.map((x) => ({ ...x, icon: '🔥', sub: timesText(x.uses) })))],
-        ['Popular in Sterkspruit', take((await getPlaces().catch(() => [])).filter((p) => p.popular).map((p) => ({ ...p, icon: PLACE_ICON[p.category] || '📍', sub: p.category })))],
+        [`Frequently used in ${S.region?.name || 'Sterkspruit'}`, take(fq.all.map((x) => ({ ...x, icon: '🔥', sub: timesText(x.uses) })))],
+        [`Popular in ${S.region?.name || 'Sterkspruit'}`, take((await getPlaces().catch(() => [])).filter((p) => p.popular && regionOf(p)?.id === S.region?.id).map((p) => ({ ...p, icon: PLACE_ICON[p.category] || '📍', sub: p.category })))],
       ];
       list = []; let html = '';
       for (const [title, items] of sections) {
@@ -251,7 +253,7 @@ async function renderRider() {
         for (const x of online) if (x.resolve || !list.some((y) => y.name.toLowerCase() === x.name.toLowerCase() || (y.lat && distKm(x, y) < 0.05))) list.push(x);
         list = list.slice(0, 12);
         res.innerHTML = list.length ? list.map((x, i) => placeRow(x, i, from)).join('')
-          : `<div class="ss-empty"><b>No places called "${esc(text)}" in Sterkspruit</b><div class="small muted" style="margin:4px 0 10px">Try a shop, school, clinic or village name, or put the pin on the map yourself.</div><button class="btn ghost sm" id="ssMap2">Choose on the map</button></div>`;
+          : `<div class="ss-empty"><b>No places called "${esc(text)}" in ${esc(areaNames())}</b><div class="small muted" style="margin:4px 0 10px">Try a shop, school, clinic or village name, or put the pin on the map yourself.</div><button class="btn ghost sm" id="ssMap2">Choose on the map</button></div>`;
         $('#ssMap2', res) && ($('#ssMap2', res).onclick = () => enterMapPick(which));
         bind();
       }, 180);
@@ -270,10 +272,10 @@ async function renderRider() {
     if (st.outside === true) {
       el.innerHTML = `
         <div class="away">${I.mark}</div>
-        <h2 style="margin-top:10px">You're not in Sterkspruit</h2>
-        <p class="muted" style="margin:8px 0 16px;font-weight:600">Umdriveni only drives inside Sterkspruit. Would you like to order a ride for a friend or family member who is there?</p>
+        <h2 style="margin-top:10px">You're not in an Umdriveni area</h2>
+        <p class="muted" style="margin:8px 0 16px;font-weight:600">Umdriveni drives in ${esc(areaNames())}. Would you like to order a ride for a friend or family member who is there?</p>
         <button class="btn block" id="forFriend">Order a ride for someone</button>
-        <button class="btn ghost block" style="margin-top:10px" id="notNow">I'm in Sterkspruit, set pickup myself</button>`;
+        <button class="btn ghost block" style="margin-top:10px" id="notNow">I'm there, set pickup myself</button>`;
       $('#forFriend', el).onclick = () => { st.outside = 'ack'; st.forOther = true; meLayer.clearLayers(); paint(); openSearch('pickup'); };
       $('#notNow', el).onclick = () => { st.outside = 'ack'; meLayer.clearLayers(); paint(); openSearch('pickup'); };
       return;
@@ -307,7 +309,7 @@ async function renderRider() {
           ${!st.pickup ? `<button id="qGps">${I.locate}<span>My location</span></button>` : ''}
           <button id="qMap"><span>🗺️</span><span>Pin on map</span></button>
         </div>
-        <p class="tiny muted" style="margin:10px 4px 0">From ${money(s.min_fare)} · ${money2(s.per_km)}/km · ${money2(s.per_min)}/min · counted from Sterkspruit town to your pickup, then to your destination</p>` : ''}
+        <p class="tiny muted" style="margin:10px 4px 0">From ${money(s.min_fare)} · ${money2(s.per_km)}/km · ${money2(s.per_min)}/min · counted from ${esc(S.region?.name || 'Sterkspruit')} town to your pickup, then to your destination</p>` : ''}
       ${st.quote ? `
         <div class="field" style="margin:12px 0 0"><input class="input" id="note" maxlength="80" placeholder="Note for the driver, e.g. green gate opposite the clinic" value="${esc(st.note)}"></div>
         <div class="fare" style="margin-top:12px">

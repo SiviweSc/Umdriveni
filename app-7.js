@@ -77,11 +77,11 @@ async function renderTrip(token) {
 // =====================================================================
 //  ADMIN: PLACES — Umdriveni's own list of Sterkspruit shops, plazas, clinics…
 // =====================================================================
-const PLACE_TYPES = ['Shopping centre', 'Shop', 'Takeaway', 'Restaurant / café', 'Supermarket', 'Clinic / hospital', 'Pharmacy', 'School', 'Church', 'Government office', 'Bank / ATM', 'Taxi rank', 'Filling station', 'Car wash / garage', 'Hotel / guest house', 'Business', 'Village / area', 'Other'];
+const PLACE_TYPES = ['Shopping centre', 'Shop', 'Takeaway', 'Restaurant / café', 'Supermarket', 'Clinic / hospital', 'Pharmacy', 'School', 'Church', 'Government office', 'Bank / ATM', 'Taxi rank', 'Filling station', 'Car wash / garage', 'Hotel / guest house', 'Entertainment / bar', 'Sports / park', 'Police station', 'Post office', 'Business', 'Village / area', 'Other'];
 async function adminPlaces(m) {
-  const list = await getPlaces(true).then(() => sb.from('places').select('*').order('name')).then((r) => r.data || []);
+  const list = (await getPlaces(true).then(() => sb.from('places').select('*').order('name')).then((r) => r.data || [])).filter(inAdminRegion);
   let pin = null, editId = null;
-  m.innerHTML = `<h2>Places</h2>
+  m.innerHTML = `<h2>Places · ${esc(regionLabel())} <span class="pill">${list.length}</span></h2>
     <p class="muted small" style="margin:-10px 0 16px">Riders can search these by name (for example "KFC" or "plaza"). Popular places also show as one-tap shortcuts when booking.</p>
     <div class="places-grid">
       <div class="panel" style="margin:0"><h3 id="pTitle">Add a place</h3>
@@ -121,7 +121,7 @@ async function adminPlaces(m) {
     $('#pRows').innerHTML = list.filter((p) => `${p.name} ${p.aliases} ${p.category}`.toLowerCase().includes(q)).map((p) => `<tr>
       <td><b>${esc(p.name)}</b>${p.aliases ? `<div class="tiny muted">${esc(p.aliases)}</div>` : ''}${p.active ? '' : ' <span class="pill red">Hidden</span>'}</td>
       <td class="small">${esc(p.category)}</td><td>${p.popular ? '✓' : ''}</td>
-      <td class="row" style="gap:6px;justify-content:flex-end"><button class="btn sm ghost" data-edit="${p.id}">Edit</button><button class="btn sm ghost" data-del="${p.id}">Delete</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">No places yet.</td></tr>';
+      <td class="row" style="gap:6px;justify-content:flex-end"><button class="btn sm ghost" data-edit="${p.id}">Edit</button>${isOwner() ? `<button class="btn sm ghost" data-del="${p.id}">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">No places yet.</td></tr>';
     $$('[data-edit]').forEach((b) => (b.onclick = () => {
       const p = list.find((x) => x.id === b.dataset.edit); editId = p.id;
       form.name.value = p.name; form.category.value = p.category; form.aliases.value = p.aliases; form.popular.checked = p.popular;
@@ -140,7 +140,8 @@ async function adminPlaces(m) {
   form.onsubmit = async (e) => {
     e.preventDefault();
     if (!pin) return toast('Click the map to put the pin on the exact spot', true);
-    if (!inArea(pin)) return toast('That spot is outside the Sterkspruit service area', true);
+    if (!inArea(pin)) return toast(`That spot is outside the Umdriveni areas (${areaNames()})`, true);
+    if (S.profile.role === 'partner' && regionOf(pin)?.id !== S.profile.region) return toast(`You can only add places in ${regionName(S.profile.region)}`, true);
     const row = { name: form.name.value.trim(), category: form.category.value, aliases: form.aliases.value.trim(), popular: form.popular.checked, lat: pin.lat, lng: pin.lng, active: true };
     const { error } = editId ? await sb.from('places').update(row).eq('id', editId) : await sb.from('places').insert(row);
     if (error) return toast(errMsg(error), true);
@@ -160,8 +161,8 @@ async function renderRequestsInto(box) {
   const load = async () => {
     const since = new Date(Date.now() - 3 * 3600000).toISOString();
     const [{ data: rides }, { data: drivers }, { data: cars }, { data: status }, { data: busy }] = await Promise.all([
-      sb.from('rides').select('*').gte('requested_at', since).in('status', ['requested', 'cancelled']).order('requested_at', { ascending: false }),
-      sb.from('profiles').select('id,full_name,phone,is_active,onboarded').eq('role', 'driver').eq('is_active', true),
+      byRegion(sb.from('rides').select('*').gte('requested_at', since).in('status', ['requested', 'cancelled']).order('requested_at', { ascending: false })),
+      byRegion(sb.from('profiles').select('id,full_name,phone,is_active,onboarded,region').eq('role', 'driver').eq('is_active', true)),
       sb.from('vehicles').select('*').eq('is_active', true),
       sb.from('driver_status').select('*'),
       sb.from('rides').select('driver_id').in('status', ['accepted', 'arrived', 'in_progress']),
@@ -221,7 +222,7 @@ async function renderRequestsInto(box) {
 }
 
 async function adminRequests(m) {
-  m.innerHTML = `<h2>Ride requests</h2><p class="muted small" style="margin:-10px 0 14px">Every waiting request, with one-tap WhatsApp to a driver or assign it directly.</p><div id="reqbox" style="max-width:720px"></div>`;
+  m.innerHTML = `<h2>Ride requests · ${esc(regionLabel())}</h2><p class="muted small" style="margin:-10px 0 14px">Every waiting request, with one-tap WhatsApp to a driver or assign it directly.</p><div id="reqbox" style="max-width:720px"></div>`;
   await renderRequestsInto($('#reqbox'));
 }
 

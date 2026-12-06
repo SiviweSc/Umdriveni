@@ -183,3 +183,19 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - Each poster pops up **once** per person after sign-in (`next_popup`); it's recorded as seen the moment it shows (`promo_views`), so closing it means it never pops up again.
 - While running, posters are listed under **Zi Kipani around you** (rider booking screen + menu). Numbers per poster: seen, closed, Get a ride taps, button taps.
 - Migration 9: `promos`, `promo_views`, `promo_seen()`, `next_popup()`, `promo_stats()`, admin upload policy for `umdriveni/promos/`.
+
+## v25: Aliwal North, partner admins, area filter
+
+- **Areas** (`regions` table, migration 10): Sterkspruit (30 km) and Aliwal North (15 km around -30.6942, 26.7097). A ride's area is set from its pickup; the fare's "drive out" leg is counted from that area's centre. Drivers have an area and only get ride requests from it. The rider app switches area from GPS or the chosen pickup.
+- **Owner view**: Admin header has a *Showing: All areas / Sterkspruit / Aliwal North* picker. Overview, live map, rides, requests, drivers, cars and places filter by it; with "All areas" the rides and drivers tables show an Area column, and you can move a driver between areas.
+- **Partner admin** (role `partner`): Admin → Rates & settings → *Partner admins* creates the login (via `admin-users`). A partner sees only their area: ride requests, live map, rides (with their share), drivers, cars (view only) and places (can add/edit, not delete). No riders, money settings, wallets, posters or applications. Database rules enforce this (RLS + `my_region()`).
+- **Partner share**: 5 % (TT Mantutle Enterprises, from v26) of each completed Aliwal North fare (`rides.partner_share`), taken out of Umdriveni's 25 % commission. Change it under *Areas*.
+- **Places**: `private.import_osm_places(response_id)` (migration 11) imports named OpenStreetMap places (schools, churches, shops, garages, filling stations, bars, clinics, parks…) from an Overpass response fetched with pg_net, skipping duplicates and anything outside the areas.
+- Sign-up asks for **name and surname** separately (stored together as `full_name`). The Apply-to-drive form no longer asks for a police clearance certificate (the criminal record question and check consent stay).
+
+## v26: partner sign-up, partner earnings, optional rider photo
+
+- **Partner invites** (migration 12, `partner_invites`): Rates & settings → *Partner admins* → *Create invite* (company, email, area). It makes an invite code; send it with *Email invite* or *Copy invite*. The company opens `/partner?email=…&code=…`, fills in name, surname, cellphone, date of birth and their own password, and lands in their partner dashboard. The `register` function checks the email + code, and `handle_new_user` makes the account a partner for that area. The code is needed because sign-up doesn't verify email ownership.
+- **My earnings** tab for partners (owners see it as *Partner earnings*): their % of completed fares for today / 7 days / 30 days / this month / 12 months, by driver and by day.
+- **Rider photo is optional**: the photo screen has *Take a selfie*, *Choose from gallery* and *Skip for now*; `request_ride` no longer requires a photo. Riders can add one later under Profile.
+- Aliwal North: TT Mantutle Enterprises, 5 % of each fare out of Umdriveni's 25 %.

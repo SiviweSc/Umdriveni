@@ -85,12 +85,27 @@ function distKm(a, b) {
   const x = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dLng / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(x));
 }
-function inArea(p) { const s = S.settings; return distKm({ lat: s.center_lat, lng: s.center_lng }, p) <= Number(s.radius_km); }
+// ---------- regions (Sterkspruit, Aliwal North…): each has a centre and radius; S.settings centre = the active region
+const REGIONS = () => S.regions?.length ? S.regions : [{ id: 'sterkspruit', name: 'Sterkspruit', center_lat: +S.settings.center_lat, center_lng: +S.settings.center_lng, radius_km: +S.settings.radius_km }];
+const regionCentre = (r) => ({ lat: +r.center_lat, lng: +r.center_lng });
+function regionOf(p) {
+  if (!p) return null;
+  return REGIONS().filter((r) => distKm(regionCentre(r), p) <= +r.radius_km).sort((a, b) => distKm(regionCentre(a), p) - distKm(regionCentre(b), p))[0] || null;
+}
+const regionById = (id) => REGIONS().find((r) => r.id === id) || null;
+const regionName = (id) => regionById(id)?.name || '—';
+const areaNames = () => REGIONS().map((r) => r.name).join(' and ');
+function setRegion(r) {
+  if (!r) return;
+  S.region = r;
+  Object.assign(S.settings, { center_lat: +r.center_lat, center_lng: +r.center_lng, radius_km: +r.radius_km });
+}
+function inArea(p) { return !!regionOf(p); }
 // The driver always sets off from Sterkspruit town, so the price covers town → pickup → drop-off.
-const townPoint = () => ({ lat: +S.settings.center_lat, lng: +S.settings.center_lng });
+const townPoint = (a) => { const r = regionOf(a) || S.region; return r ? regionCentre(r) : { lat: +S.settings.center_lat, lng: +S.settings.center_lng }; };
 async function priceTrip(a, b) {
-  const near = distKm(townPoint(), a) < 0.3;
-  const [q, ap] = await Promise.all([route(a, b), near ? Promise.resolve({ km: 0, min: 0 }) : route(townPoint(), a)]);
+  const town = townPoint(a), near = distKm(town, a) < 0.3;
+  const [q, ap] = await Promise.all([route(a, b), near ? Promise.resolve({ km: 0, min: 0 }) : route(town, a)]);
   q.approachKm = ap.km; q.approachMin = ap.min;
   q.fare = fareQuote(q.km + ap.km, q.min + ap.min);
   return q;
@@ -125,14 +140,15 @@ const payBadge = (r) => r.payment_method !== 'card' ? '' : r.pay_status === 'pai
 function makeMap(el, opts = {}) {
   const s = S.settings;
   // locked to the Sterkspruit service area: can't pan away or zoom out past the town
-  const r = Number(s.radius_km) + 3, dLat = r / 111, dLng = r / (111 * Math.cos(s.center_lat * Math.PI / 180));
-  const area = [[s.center_lat - dLat, s.center_lng - dLng], [s.center_lat + dLat, s.center_lng + dLng]];
-  const map = L.map(el, { zoomControl: false, attributionControl: true, maxBounds: area, maxBoundsViscosity: 1, minZoom: 12 })
+  // locked to the service areas (all regions): can't pan far away from them
+  const boxes = REGIONS().map((g) => { const r = Number(g.radius_km) + 3, dLat = r / 111, dLng = r / (111 * Math.cos(g.center_lat * Math.PI / 180)); return [[+g.center_lat - dLat, +g.center_lng - dLng], [+g.center_lat + dLat, +g.center_lng + dLng]]; });
+  const area = [[Math.min(...boxes.map((b) => b[0][0])), Math.min(...boxes.map((b) => b[0][1]))], [Math.max(...boxes.map((b) => b[1][0])), Math.max(...boxes.map((b) => b[1][1]))]];
+  const map = L.map(el, { zoomControl: false, attributionControl: true, maxBounds: area, maxBoundsViscosity: 1, minZoom: 11 })
     .setView([s.center_lat, s.center_lng], opts.zoom || 14);
   // standard OpenStreetMap map (same as openstreetmap.org)
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors' }).addTo(map);
   if (!opts.noZoom) L.control.zoom({ position: 'topright' }).addTo(map);
-  L.circle([s.center_lat, s.center_lng], { radius: s.radius_km * 1000, color: '#1F5A43', weight: 1.5, fillColor: '#1F5A43', fillOpacity: 0.03, dashArray: '5 7', interactive: false }).addTo(map);
+  REGIONS().forEach((g) => L.circle([g.center_lat, g.center_lng], { radius: g.radius_km * 1000, color: '#1F5A43', weight: 1.5, fillColor: '#1F5A43', fillOpacity: 0.03, dashArray: '5 7', interactive: false }).addTo(map));
   setTimeout(() => map.invalidateSize(), 100);
   onCleanup(() => map.remove());
   return map;
@@ -210,7 +226,7 @@ const GPS_HELP = {
 
 // ---------- frequently used spots: this rider's own (from their trips) and Sterkspruit-wide (all trips)
 const cleanSpotName = (n) => (n || '').replace(/\s*\(.*\)\s*$/, '').trim();
-const vagueSpot = (n) => !n || /^(pinned|finding)/i.test(n) || /^(sterkspruit|herschel|senqu)(,.*)?$/i.test(n.trim());
+const vagueSpot = (n) => !n || /^(pinned|finding)/i.test(n) || /^(sterkspruit|herschel|senqu|aliwal north|maletswai|walter sisulu)(,.*)?$/i.test(n.trim());
 let freqCache = null;
 async function getFrequentSpots(force = false) {
   if (freqCache && !force && Date.now() - freqCache.t < 10 * 60000) return freqCache;
@@ -232,7 +248,8 @@ async function getFrequentSpots(force = false) {
   const mine = groups.filter((g) => g.uses >= 2)
     .map((g) => ({ lat: g.lat, lng: g.lng, uses: g.uses, last: g.last, name: Object.entries(g.names).sort((a, b) => b[1] - a[1])[0][0] }))
     .sort((a, b) => b.uses - a.uses || a.last - b.last).slice(0, 5);
-  const all = (allRes?.data || []).filter((x) => x.lat && !vagueSpot(cleanSpotName(x.name)) && !mine.some((m) => distKm(m, x) < 0.1)).map((x) => ({ ...x, name: cleanSpotName(x.name) }));
+  const here = (x) => !S.region || regionOf(x)?.id === S.region.id;
+  const all = (allRes?.data || []).filter((x) => x.lat && here(x) && !vagueSpot(cleanSpotName(x.name)) && !mine.some((m) => distKm(m, x) < 0.1)).map((x) => ({ ...x, name: cleanSpotName(x.name) }));
   freqCache = { t: Date.now(), mine, all };
   return freqCache;
 }

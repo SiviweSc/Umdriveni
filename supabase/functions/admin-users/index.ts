@@ -1,5 +1,5 @@
-// Umdriveni "admin-users": the admin creates driver (or admin) accounts with a temporary password,
-// and can reset a driver's password. Only a signed-in admin (or the database itself) may call it.
+// Umdriveni "admin-users": the admin creates driver, partner (or admin) accounts with a temporary password,
+// and can reset a password. Only a signed-in admin (or the database itself) may call it.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 
@@ -34,7 +34,10 @@ Deno.serve(async (req) => {
   if (b.action === "create_user") {
     const email = String(b.email || "").trim().toLowerCase();
     const password = String(b.password || "");
-    const role = b.role === "admin" ? "admin" : "driver";
+    const role = ["admin", "partner"].includes(b.role) ? b.role : "driver";
+    const { data: reg } = await sb.from("regions").select("id").eq("id", b.region || "sterkspruit").maybeSingle();
+    if (!reg) return out({ error: "Pick a valid area" }, 400);
+    const region = role === "admin" ? null : reg.id;
     if (!/^\S+@\S+\.\S+$/.test(email)) return out({ error: "Enter a valid email address" }, 400);
     if (password.length < 8) return out({ error: "Temporary password must be at least 8 characters" }, 400);
     const { data, error } = await sb.auth.admin.createUser({
@@ -44,8 +47,8 @@ Deno.serve(async (req) => {
     if (error) return out({ error: error.message.includes("already") ? "A user with this email already exists" : error.message }, 400);
     const id = data.user.id;
     const { error: e2 } = await sb.from("profiles").upsert({
-      id, email, full_name: b.full_name || "", phone: b.phone || "", role,
-      must_change_password: role === "driver", onboarded: role !== "driver", is_active: true,
+      id, email, full_name: b.full_name || "", phone: b.phone || "", role, region,
+      must_change_password: role !== "admin", onboarded: role !== "driver", is_active: true,
     });
     if (e2) return out({ error: e2.message }, 400);
     if (role === "driver") await sb.from("driver_status").upsert({ driver_id: id, online: false });
@@ -58,7 +61,7 @@ Deno.serve(async (req) => {
     const { error } = await sb.auth.admin.updateUserById(b.user_id, { password });
     if (error) return out({ error: error.message }, 400);
     const { data: p } = await sb.from("profiles").select("role").eq("id", b.user_id).single();
-    if (p?.role === "driver") await sb.from("profiles").update({ must_change_password: true }).eq("id", b.user_id);
+    if (p?.role === "driver" || p?.role === "partner") await sb.from("profiles").update({ must_change_password: true }).eq("id", b.user_id);
     return out({ ok: true });
   }
 

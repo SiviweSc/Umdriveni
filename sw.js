@@ -1,6 +1,6 @@
 // Umdriveni service worker: keeps the app shell on the phone so it opens instantly,
 // and shows ride notifications even when the app is closed.
-const CACHE = 'umdriveni-v24';
+const CACHE = 'umdriveni-v26';
 const SHELL = ['./', 'index.html', 'styles-1.css', 'styles-2.css', 'app-1.js', 'app-2.js', 'app-3.js', 'app-4.js', 'app-5.js', 'app-6.js', 'app-7.js', 'maps-google.js', 'config.js', 'manifest.json', 'icons/icon-192.png', 'images/hero-mobile.jpg', 'favicon.svg'];
 
 self.addEventListener('install', (e) => {
