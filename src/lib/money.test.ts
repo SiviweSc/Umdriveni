@@ -14,7 +14,7 @@ describe('partner share', () => {
   it('is 5% of the fare for Aliwal North', () => { expect(partnerShareOf(100, 5)).toBe(5); expect(partnerShareOf(87.4, 5)).toBe(4.37); });
   it('comes out of the owner commission, not the driver', () => {
     const t = splitTotals([ride(), ride({ final_fare: 60, platform_fee: 15, partner_share: 3, driver_earnings: 45 })]);
-    expect(t).toEqual({ trips: 2, fares: 160, driverEarnings: 120, partnerShare: 8, ownerShare: 32 });
+    expect(t).toEqual({ trips: 2, fares: 160, driverEarnings: 120, partnerShare: 8, discounts: 0, ownerShare: 32 });
     expect(t.ownerShare + t.partnerShare + t.driverEarnings).toBe(t.fares);
   });
   it('ignores cancelled and active rides', () => {
@@ -23,6 +23,20 @@ describe('partner share', () => {
   });
   it('Sterkspruit rides with no partner keep the full commission', () => {
     expect(splitTotals([ride({ partner_share: 0 })]).ownerShare).toBe(25);
+  });
+});
+
+describe('discounts', () => {
+  it('invite rewards and promo codes come out of the owner share, not the driver or partner', () => {
+    // R52 fare, 10% invite reward = R5 off: rider pays R47, driver still earns R39, owner keeps R13 − R5 = R8
+    const t = splitTotals([ride({ final_fare: 52, platform_fee: 13, driver_earnings: 39, partner_share: 0, discount_amount: 5 })]);
+    expect(t).toMatchObject({ fares: 52, driverEarnings: 39, discounts: 5, ownerShare: 8 });
+    // Aliwal North: R100 fare, 5% promo = R5 off, partner 5% = R5 → owner R25 − R5 − R5 = R15
+    const a = splitTotals([ride({ final_fare: 100, platform_fee: 25, driver_earnings: 75, partner_share: 5, discount_amount: 5 })]);
+    expect(a).toMatchObject({ partnerShare: 5, discounts: 5, ownerShare: 15, driverEarnings: 75 });
+  });
+  it('QA test trips never count', () => {
+    expect(splitTotals([ride({ is_test: true }), ride({})]).trips).toBe(1);
   });
 });
 

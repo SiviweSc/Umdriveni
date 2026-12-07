@@ -358,3 +358,21 @@ body:has(.apply){position:static;overflow:auto}
 .pd-bar{height:4px;background:var(--line-2,#eee);border-radius:4px;overflow:hidden;margin-top:14px}
 .pd-bar span{display:block;height:100%;background:var(--green);animation:pdbar 5s linear forwards}
 @keyframes pdbar{from{width:100%}to{width:0}}
+/* v33: invite a friend, promo codes, test accounts */
+.test-banner{position:fixed;left:50%;transform:translateX(-50%);top:0;z-index:3000;background:#B3261E;color:#fff;font-size:10px;font-weight:800;letter-spacing:.06em;padding:3px 12px 4px;border-radius:0 0 10px 10px;box-shadow:0 3px 10px rgba(0,0,0,.18);pointer-events:none;white-space:nowrap}
+.invite-hero{margin:12px 0;padding:18px;border-radius:20px;background:var(--green);color:#fff;text-align:center;font-weight:600}
+.invite-hero .big{font-size:40px;font-weight:800;letter-spacing:-.03em;line-height:1}
+.code-box{display:flex;flex-direction:column;align-items:center;gap:2px;padding:12px;margin-bottom:10px;border:2px dashed var(--green);border-radius:16px;background:var(--green-soft)}
+.code-box b{font-size:26px;letter-spacing:.14em;color:var(--green-ink)}
+.cards.two{grid-template-columns:1fr 1fr;margin-bottom:0}
+.how{display:grid;gap:8px;margin-top:14px}
+.how div{display:flex;align-items:center;gap:10px;font-size:13px;font-weight:600}
+.how span{flex:none;width:24px;height:24px;border-radius:50%;background:var(--green-soft);color:var(--green-ink);display:grid;place-items:center;font-weight:800;font-size:12px}
+.promo-row{display:flex;gap:8px;margin-top:10px}
+.promo-row .input{flex:1;text-transform:uppercase;letter-spacing:.08em}
+.wallet-use.on{border-color:var(--green);background:var(--green-soft);cursor:default}
+.wallet-use .ic-gift{width:20px;height:20px;color:var(--green)}
+.wallet-use .ic-gift svg{width:20px;height:20px}
+s.was{color:var(--ink-3,#8a8a8a);font-size:.62em;font-weight:700;margin-right:6px}
+.pill.warn{background:var(--amber-soft);color:#6b4a08}
+textarea.input{font:inherit;font-size:15px;resize:vertical;line-height:1.4}

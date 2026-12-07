@@ -26,7 +26,7 @@ export default function LivePage() {
       sb.from('driver_status').select('*').returns<DriverStatus[]>(), rq.returns<RideFull[]>(), dq.returns<Pick<Profile, 'id' | 'full_name'>[]>(),
     ]);
     const names = new Map((drivers ?? []).map((d) => [d.id, d.full_name]));
-    setSnap({ online: (st ?? []).filter((d) => d.online && d.lat != null && names.has(d.driver_id)).map((d) => ({ ...d, name: names.get(d.driver_id) ?? 'Driver' })), rides: rides ?? [], names });
+    setSnap({ online: (st ?? []).filter((d) => d.online && d.lat != null && names.has(d.driver_id)).map((d) => ({ ...d, name: (names.get(d.driver_id) ?? 'Driver') + (d.is_test ? ' (TEST)' : '') })), rides: rides ?? [], names });
   }, [a.region]);
 
   useEffect(() => { fitted.current = false; load(); const iv = setInterval(load, 10000); return () => clearInterval(iv); }, [load]);

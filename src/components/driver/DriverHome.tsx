@@ -4,7 +4,7 @@ import type * as Leaflet from 'leaflet';
 import { errorText, supabase } from '@/lib/supabase';
 import { beep } from '@/lib/api';
 import { enableNotifications, isIOS, keepAwake, memory, notificationsOn, pushSupported, refreshPush, signOutEverywhere } from '@/lib/session';
-import { money, money2, when } from '@/lib/money';
+import { cashKept, money, money2, when } from '@/lib/money';
 import { distKm, sizeText } from '@/lib/util';
 import type { DriverProfile, Region, Vehicle } from '@/lib/database.types';
 import { LeafletMap, carIcon, pinIcon, type LeafletNS } from '@/components/LeafletMap';
@@ -12,11 +12,14 @@ import { Mark } from '@/components/Mark';
 import { useToast } from '@/components/Toast';
 import { CarStep, ProfileStep } from './Setup';
 import { BadgeLine, RateRider, TripView, type Badge, type Party, type TripRide } from './Trip';
+import { SignedContract } from '@/components/Contract';
+import { DriverStatements } from './Statements';
+import { isSunday, saDate } from '@/lib/statements';
 
 type Earnings = { todayTrips: number; today: number; todayCash: number; todayChange: number; week: number; weekTrips: number };
 type Pt = { lat: number; lng: number };
 
-export function DriverHome({ profile: initial, regions }: { profile: DriverProfile; regions: Region[] }) {
+export function DriverHome({ profile: initial, regions, onSignContract }: { profile: DriverProfile; regions: Region[]; onSignContract?: () => void }) {
   const toast = useToast();
   const [profile, setProfile] = useState(initial);
   const [vehicle, setVehicle] = useState<Vehicle | null | undefined>(undefined);
@@ -35,6 +38,14 @@ export function DriverHome({ profile: initial, regions }: { profile: DriverProfi
   const setRate = (r: typeof rate) => { setRateState(r); memory.set('rate', r); };
   const [notif, setNotif] = useState(true);
   const [accepting, setAccepting] = useState<string | null>(null);
+  const [showContract, setShowContract] = useState(false);
+  // a statement push opens /driver?statement=day|week
+  const [statement, setStatement] = useState<'day' | 'week' | null>(() => {
+    if (typeof location === 'undefined') return null;
+    const v = new URLSearchParams(location.search).get('statement');
+    if (v) history.replaceState(null, '', location.pathname);
+    return v === 'week' ? 'week' : v === 'day' ? 'day' : null;
+  });
 
   const meRef = useRef<Pt | null>(null), onlineRef = useRef(false), lastSent = useRef(0), openIds = useRef<Set<string>>(new Set()), loadedOnce = useRef(false);
   const mapRef = useRef<{ map: Leaflet.Map; L: LeafletNS; layer: Leaflet.LayerGroup; me?: Leaflet.Marker } | null>(null);
@@ -68,12 +79,12 @@ export function DriverHome({ profile: initial, regions }: { profile: DriverProfi
   }, [sb]);
   const loadEarnings = useCallback(async () => {
     const since = new Date(); since.setDate(since.getDate() - 6); since.setHours(0, 0, 0, 0);
-    const { data } = await sb.from('rides').select('driver_earnings,completed_at,cash_received,change_credit').eq('driver_id', profile.id).eq('status', 'completed').gte('completed_at', since.toISOString())
-      .returns<{ driver_earnings: number; completed_at: string; cash_received: number | null; change_credit: number }[]>();
+    const { data } = await sb.from('rides').select('driver_earnings,completed_at,cash_received,change_credit,payment_method,final_fare,est_fare,discount_amount,wallet_applied').eq('driver_id', profile.id).eq('status', 'completed').gte('completed_at', since.toISOString())
+      .returns<{ driver_earnings: number; completed_at: string; cash_received: number | null; change_credit: number; payment_method: string; final_fare: number | null; est_fare: number; discount_amount: number; wallet_applied: number }[]>();
     const all = data ?? [], today = new Date().toDateString();
     const t = all.filter((r) => new Date(r.completed_at).toDateString() === today);
     const sum = (a: typeof all, k: keyof (typeof all)[number]) => a.reduce((s, r) => s + Number(r[k] || 0), 0);
-    setEarn({ todayTrips: t.length, today: sum(t, 'driver_earnings'), todayCash: sum(t, 'cash_received'), todayChange: sum(t, 'change_credit'), week: sum(all, 'driver_earnings'), weekTrips: all.length });
+    setEarn({ todayTrips: t.length, today: sum(t, 'driver_earnings'), todayCash: t.reduce((x, r) => x + cashKept(r), 0), todayChange: sum(t, 'change_credit'), week: sum(all, 'driver_earnings'), weekTrips: all.length });
   }, [sb, profile.id]);
 
   const sendLocation = useCallback(async (force = false) => {
@@ -189,6 +200,12 @@ export function DriverHome({ profile: initial, regions }: { profile: DriverProfi
           <div className="stat"><div className="tiny muted">Last 7 days ({earn?.weekTrips ?? 0})</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.week)}</div></div>
         </div>
         {!!earn?.todayTrips && <p className="tiny muted" style={{ marginTop: 8 }}>Cash you kept today {money2(earn.todayCash)}{earn.todayChange ? ` (incl. ${money2(earn.todayChange)} wallet change)` : ''} · {owe >= 0 ? <>hand over to Umdriveni <b>{money2(owe)}</b></> : <>Umdriveni owes you <b>{money2(-owe)}</b></>}</p>}
+        {isSunday(saDate()) && !!earn?.weekTrips && <button className="week-card" onClick={() => setStatement('week')}><span>🗓️</span><span className="grow"><b>Your week is done</b><span className="tiny">See your weekly recap and what&apos;s due</span></span><span>›</span></button>}
+        <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
+          <button className="btn sm ghost" onClick={() => setStatement('day')}>My statements</button>
+          <button className="btn sm ghost" onClick={() => setShowContract(true)}>{profile.contract_version ? 'My signed contract' : 'Read the driver contract'}</button>
+        </div>
+        {!profile.contract_version && onSignContract && <div className="notice" style={{ marginTop: 10 }}><b>Please sign your driver contract.</b> It only takes a minute. <button className="link small" onClick={onSignContract}>Sign now</button></div>}
         <h3 style={{ marginTop: 20, fontSize: 18 }}>{online ? `Ride requests (${open.length})` : 'You are offline'}</h3>
         <div className="stack" style={{ marginTop: 10 }}>
           {!online ? <p className="muted small">Go online to start receiving ride requests{area ? ` in ${area.name}` : ''}.</p>
@@ -225,6 +242,16 @@ export function DriverHome({ profile: initial, regions }: { profile: DriverProfi
           onReady={(map, L) => { mapRef.current = { map, L, layer: L.layerGroup().addTo(map) }; if (meRef.current) { mapRef.current.me = L.marker([meRef.current.lat, meRef.current.lng], { icon: carIcon(L) }).addTo(map); map.setView([meRef.current.lat, meRef.current.lng], 15); } setOpen((o) => [...o]); }} />
         <aside className="sheet"><div className="sheet-body">{body}</div></aside>
       </div>
+      {profile.is_test && <div className="test-banner" title="QA test account: only meets test riders, never counts in earnings">TEST ACCOUNT · not real trips</div>}
+      {showContract && (
+        <div className="overlay" onClick={(e) => e.target === e.currentTarget && setShowContract(false)}>
+          <div className="menu">
+            <div className="row between"><h3 style={{ fontSize: 20 }}>My driver contract</h3><button className="circle green" style={{ width: 38, height: 38 }} aria-label="Close" onClick={() => setShowContract(false)}>✕</button></div>
+            <SignedContract driverId={profile.id} name={profile.full_name} onSign={!profile.contract_version && onSignContract ? () => { setShowContract(false); onSignContract(); } : undefined} />
+          </div>
+        </div>
+      )}
+      {statement && <DriverStatements driverId={profile.id} start={statement} onClose={() => setStatement(null)} />}
       {rate && <RateRider rideId={rate.rideId} name={rate.name} noShow={rate.noShow} onClose={() => setRate(null)} />}
     </div>
   );

@@ -7,7 +7,7 @@ import { groupShare, money2, rangeStart, splitTotals, type RangeKey } from '@/li
 import type { Profile, Ride } from '@/lib/database.types';
 import { ErrorNote, Loading, RangePicker, Stat } from '@/components/ui';
 
-type Row = Pick<Ride, 'id' | 'driver_id' | 'status' | 'final_fare' | 'platform_fee' | 'partner_share' | 'driver_earnings' | 'completed_at' | 'requested_at'>;
+type Row = Pick<Ride, 'id' | 'driver_id' | 'status' | 'final_fare' | 'platform_fee' | 'partner_share' | 'driver_earnings' | 'completed_at' | 'requested_at' | 'discount_amount'>;
 
 export default function EarningsPage() {
   const a = useAdmin();
@@ -20,8 +20,8 @@ export default function EarningsPage() {
     if (!reg) return null;
     const sb = supabase();
     const [rides, drivers] = await Promise.all([
-      sb.from('rides').select('id,driver_id,status,final_fare,platform_fee,partner_share,driver_earnings,completed_at,requested_at')
-        .eq('region', reg.id).eq('status', 'completed').gte('requested_at', rangeStart(range).toISOString())
+      sb.from('rides').select('id,driver_id,status,final_fare,platform_fee,partner_share,driver_earnings,completed_at,requested_at,discount_amount')
+        .eq('region', reg.id).eq('is_test', false).eq('status', 'completed').gte('requested_at', rangeStart(range).toISOString())
         .order('requested_at', { ascending: false }).limit(5000).returns<Row[]>(),
       sb.from('profiles').select('id,full_name').eq('role', 'driver').eq('region', reg.id).returns<Pick<Profile, 'id' | 'full_name'>[]>(),
     ]);
@@ -55,7 +55,7 @@ export default function EarningsPage() {
             <Stat label="Completed trips" value={t.trips} />
             <Stat label="Total fares" value={money2(t.fares)} />
             <Stat label="Average per trip" value={t.trips ? money2(t.partnerShare / t.trips) : '—'} />
-            {a.isOwner && <Stat label="Your share after partner" value={money2(t.ownerShare)} />}
+            {a.isOwner && <Stat label={`Your share after partner${t.discounts ? ' and discounts' : ''}`} value={money2(t.ownerShare)} />}
           </div>
           <div className="grid2" style={{ marginTop: 14, alignItems: 'start' }}>
             <div className="panel tablewrap" style={{ margin: 0 }}><h3>By driver</h3>

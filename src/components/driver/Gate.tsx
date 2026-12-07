@@ -4,6 +4,8 @@ import { errorText, supabase } from '@/lib/supabase';
 import { canSaveLogin, dismissLoginPrompt, loginPromptDismissed, loginSaved, saveLogin, signOutEverywhere } from '@/lib/session';
 import { Mark } from '@/components/Mark';
 import type { Profile } from '@/lib/database.types';
+import { CONTRACT_VERSION } from '@/lib/contract';
+import { ContractText, SignaturePad } from '@/components/Contract';
 
 export const TERMS_VERSION = '2026-12-05'; // same as the classic app
 
@@ -120,6 +122,52 @@ export function TermsGate({ onDone }: { onDone: () => void }) {
       {msg && <div className="notice err" style={{ marginTop: 10 }}>{msg}</div>}
       <button className="btn block" style={{ marginTop: 16 }} disabled={!ok}>Accept and continue</button>
       <p className="small" style={{ textAlign: 'center', marginTop: 14 }}><button type="button" className="link" onClick={signOutEverywhere}>Decline and sign out</button></p>
+    </Card>
+  );
+}
+
+/**
+ * The driver agreement. Every driver signs the current version once (name + finger signature) before going online.
+ * The database refuses "go online" and "accept ride" without it once the office switches the rule on.
+ */
+export function ContractGate({ profile, onDone, onSkip }: { profile: Profile; onDone: () => void; onSkip?: () => void }) {
+  const [name, setName] = useState(profile.full_name || '');
+  const [idNo, setIdNo] = useState('');
+  const [sig, setSig] = useState<string | null>(null);
+  const [ok, setOk] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [busy, setBusy] = useState(false);
+  const ready = ok && !!sig && name.trim().split(/\s+/).length >= 2;
+  async function sign(e: FormEvent) {
+    e.preventDefault();
+    if (!ready) return;
+    setBusy(true); setMsg('');
+    const { error } = await supabase().rpc('sign_contract', {
+      p_version: CONTRACT_VERSION, p_name: name.trim(), p_id_number: idNo.trim() || null, p_signature: sig, p_user_agent: navigator.userAgent,
+    });
+    setBusy(false);
+    if (error) return setMsg(errorText(error));
+    onDone();
+  }
+  return (
+    <Card onSubmit={sign}>
+      <Mark />
+      <div style={{ marginTop: 14 }}><span className="pill green">Driver agreement</span></div>
+      <h2 style={{ marginTop: 10 }}>Sign your Umdriveni contract</h2>
+      <p className="muted" style={{ margin: '0 0 14px', fontWeight: 600 }}>Read it to the end, then sign with your finger. You can read it again any time from the menu.</p>
+      <div className="contract-box"><ContractText /></div>
+      <div className="field" style={{ marginTop: 14 }}><label htmlFor="cn">Your full name and surname</label><input id="cn" className="input" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" /></div>
+      <div className="field"><label htmlFor="ci">ID number <span className="muted">(optional)</span></label><input id="ci" className="input" value={idNo} onChange={(e) => setIdNo(e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(0, 20))} inputMode="numeric" autoComplete="off" /></div>
+      <div className="field"><label>Your signature</label><SignaturePad onChange={setSig} /></div>
+      <label className="agree"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> <span>I have read the Umdriveni Driver Agreement and I agree to follow it: a clean car, no alcohol or drugs, and no friends or other passengers while I&apos;m online.</span></label>
+      {msg && <div className="notice err" style={{ marginTop: 10 }} role="alert">{msg}</div>}
+      <button className="btn block" style={{ marginTop: 16 }} disabled={!ready || busy}>{busy ? 'Signing…' : 'Sign the contract'}</button>
+      {!ready && <p className="tiny muted" style={{ textAlign: 'center', marginTop: 8 }}>{!sig ? 'Sign in the box above.' : !ok ? 'Tick the box to agree.' : 'Type your name and surname.'}</p>}
+      {onSkip
+        ? <><button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={onSkip}>Skip for now</button>
+            <p className="tiny muted" style={{ textAlign: 'center', marginTop: 6 }}>We&apos;ll ask again every time you open the app until it&apos;s signed. Soon you won&apos;t be able to go online without it.</p></>
+        : <p className="tiny muted" style={{ textAlign: 'center', marginTop: 10 }}>The Umdriveni office needs every driver to sign before going online.</p>}
+      <p className="small" style={{ textAlign: 'center', marginTop: 14 }}><button type="button" className="link" onClick={signOutEverywhere}>Sign out</button></p>
     </Card>
   );
 }

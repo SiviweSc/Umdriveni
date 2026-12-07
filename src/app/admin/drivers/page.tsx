@@ -1,5 +1,6 @@
 'use client';
 import { useState, type FormEvent } from 'react';
+import Link from 'next/link';
 import { useAdmin } from '@/lib/admin-context';
 import { errorText, supabase } from '@/lib/supabase';
 import { must, useData } from '@/lib/use-data';
@@ -23,8 +24,17 @@ export default function DriversPage() {
     const sb = supabase();
     let dq = sb.from('profiles').select('*').eq('role', 'driver').order('full_name');
     if (a.region) dq = dq.eq('region', a.region);
-    const [drivers, cars, status] = await Promise.all([dq.returns<DriverProfile[]>(), sb.from('vehicles').select('*').returns<Vehicle[]>(), sb.from('driver_status').select('*').returns<DriverStatus[]>()]);
-    return { drivers: must(drivers), cars: must(cars), online: new Map(must(status).map((s) => [s.driver_id, s.online])) };
+    const [drivers, cars, status, rated] = await Promise.all([dq.returns<DriverProfile[]>(), sb.from('vehicles').select('*').returns<Vehicle[]>(), sb.from('driver_status').select('*').returns<DriverStatus[]>(),
+      sb.from('rides').select('driver_id,rider_rating,feedback_status,rider_comment').not('driver_id', 'is', null).or('rider_rating.not.is.null,feedback_status.eq.open').limit(10000)
+        .returns<{ driver_id: string; rider_rating: number | null; feedback_status: string | null; rider_comment: string | null }[]>()]);
+    const stars = new Map<string, { n: number; sum: number; open: number }>();
+    for (const r of must(rated)) {
+      const x = stars.get(r.driver_id) ?? { n: 0, sum: 0, open: 0 };
+      if (r.rider_rating) { x.n++; x.sum += r.rider_rating; }
+      if (r.feedback_status === 'open') x.open++;
+      stars.set(r.driver_id, x);
+    }
+    return { drivers: must(drivers), cars: must(cars), online: new Map(must(status).map((s) => [s.driver_id, s.online])), stars };
   }, [a.region]);
 
   const own = a.isOwner;
@@ -94,21 +104,24 @@ export default function DriversPage() {
           )}
         </div>
       )}
+      {own && data && <ContractSwitch signed={data.drivers.filter((d) => d.contract_version && !d.is_test).length} total={data.drivers.filter((d) => !d.is_test).length} />}
       <ErrorNote text={error} />
       {loading && !data ? <Loading /> : data && (
         <div className="panel tablewrap"><h3>Drivers ({data.drivers.length})</h3>
-          <table><thead><tr><th /><th>Name</th>{showArea && <th>Area</th>}<th>Phone</th><th>Email</th><th>Licence</th><th>Car</th><th>Status</th><th /></tr></thead><tbody>
+          <table><thead><tr><th /><th>Name</th>{showArea && <th>Area</th>}<th>Phone</th><th>Email</th><th>Licence</th><th>Car</th><th>Rating</th><th>Contract</th><th>Status</th><th /></tr></thead><tbody>
             {data.drivers.length ? data.drivers.map((d) => {
               const c = data.cars.find((x) => x.driver_id === d.id);
               const lic = licenceState(d.license_expiry);
               return (
                 <tr key={d.id}>
                   <td>{d.avatar_url ? <img className="avatar sm photo" src={d.avatar_url} alt="" /> : <div className="avatar sm">{initials(d.full_name)}</div>}</td>
-                  <td><b>{d.full_name}</b></td>
+                  <td><Link className="link" href={`/admin/drivers/${d.id}`}><b>{d.full_name}</b></Link>{d.is_test && <span className="pill test" style={{ marginLeft: 6 }}>TEST</span>}</td>
                   {showArea && <td><select className="input" style={{ padding: 6 }} value={d.region ?? ''} onChange={(e) => move(d, e.target.value)} aria-label={`Area for ${d.full_name}`}>{a.regions.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></td>}
                   <td>{d.phone}</td><td>{d.email}</td>
                   <td>{d.license_path ? <><button className="link small" onClick={() => openPrivateFile('umdriveni-docs', d.license_path!).catch((e) => toast(errorText(e), true))}>View licence</button><div className="tiny">{lic.tone ? <span className={`pill ${lic.tone}`}>{lic.text}</span> : <span className="muted">{lic.text}</span>}</div></> : <span className="muted small">Not uploaded</span>}</td>
                   <td>{c ? <div className="row" style={{ gap: 8 }}>{c.photo_url && <img className="car-thumb" src={c.photo_url} alt="" />}<div><span className="plate">{c.plate}</span><div className="tiny muted">{c.color} {c.make} {c.model} · {sizeText(c)}</div></div></div> : <span className="muted">Not added yet</span>}</td>
+                  <td>{(() => { const st = data.stars.get(d.id); return st?.n ? <><b>{(st.sum / st.n).toFixed(1)}★</b> <span className="tiny muted">({st.n})</span>{st.open > 0 && <div><Link href={`/admin/drivers/${d.id}`} className="pill red">{st.open} to check</Link></div>}</> : <span className="muted small">No ratings</span>; })()}</td>
+                  <td>{d.contract_version ? <span className="pill green" title={`Signed ${d.contract_signed_at ? new Date(d.contract_signed_at).toLocaleDateString('en-ZA') : ''}`}>Signed</span> : <span className="pill amber">Not signed</span>}</td>
                   <td>{stage(d)}</td>
                   <td className="row" style={{ gap: 6, justifyContent: 'flex-end' }}>{own && <>
                     <button className="btn sm ghost" onClick={() => resetPassword(d)}>Reset password</button>
@@ -116,10 +129,30 @@ export default function DriversPage() {
                   </>}</td>
                 </tr>
               );
-            }) : <tr><td colSpan={9} className="muted">No drivers yet.{own ? ' Create a driver login above.' : ''}</td></tr>}
+            }) : <tr><td colSpan={11} className="muted">No drivers yet.{own ? ' Create a driver login above.' : ''}</td></tr>}
           </tbody></table>
         </div>
       )}
     </>
+  );
+}
+
+/** Owner: how many drivers signed the contract, and the switch that makes it required to go online. */
+function ContractSwitch({ signed, total }: { signed: number; total: number }) {
+  const a = useAdmin();
+  const toast = useToast();
+  const on = !!a.settings?.contract_required;
+  async function flip() {
+    if (!on && signed < total && !confirm(`${total - signed} driver${total - signed > 1 ? 's have' : ' has'} not signed yet. They won't be able to go online or accept rides until they sign in the driver app. Switch it on?`)) return;
+    const { error } = await supabase().from('settings').update({ contract_required: !on }).eq('id', 1);
+    if (error) return toast(errorText(error), true);
+    toast(!on ? 'Drivers must now sign the contract to go online' : 'Contract no longer required to go online'); a.refresh();
+  }
+  return (
+    <div className="panel row between wrap" style={{ gap: 12 }}>
+      <div><h3 style={{ margin: 0 }}>Driver contract</h3>
+        <div className="small muted">{signed} of {total} drivers have signed. {on ? <b>Required: unsigned drivers can&apos;t go online.</b> : 'Not required yet: the driver app still asks every driver to sign first.'}</div></div>
+      <button className={`btn sm ${on ? 'ghost' : ''}`} onClick={flip}>{on ? 'Stop requiring it' : 'Require a signed contract'}</button>
+    </div>
   );
 }

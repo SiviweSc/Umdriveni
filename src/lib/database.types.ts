@@ -17,6 +17,12 @@ export interface Profile {
   onboarded: boolean;
   avatar_url: string | null;
   created_at: string;
+  /** QA test account: only meets other test accounts, never counts in earnings */
+  is_test: boolean;
+  ref_code: string | null;
+  referred_by: string | null;
+  contract_version: string | null;
+  contract_signed_at: string | null;
 }
 
 export interface Region {
@@ -45,6 +51,11 @@ export interface Settings {
   radius_km: number;
   max_change_credit: number;
   driver_daily_change_limit: number;
+  /** % off one trip for each friend who signs up with a rider's invite code */
+  referral_pct: number;
+  contract_version: string;
+  /** drivers must have signed the current contract to go online */
+  contract_required: boolean;
 }
 
 export interface Ride {
@@ -68,6 +79,22 @@ export interface Ride {
   wallet_applied: number;
   paid_amount: number | null;
   rider_rating: number | null;
+  /** the driver's rating of the rider */
+  driver_rating: number | null;
+  rider_flag: string | null;
+  /** the rider's comment about the driver */
+  rider_comment: string | null;
+  /** the driver's comment about the rider */
+  driver_comment: string | null;
+  feedback_status: 'open' | 'resolved' | null;
+  feedback_note: string | null;
+  feedback_resolved_at: string | null;
+  /** paid by Umdriveni out of its share; the rider pays est_fare − discount_amount − wallet_applied */
+  discount_amount: number;
+  discount_pct: number | null;
+  discount_kind: 'referral' | 'promo' | null;
+  discount_code: string | null;
+  is_test: boolean;
   cancelled_by: string | null;
   cancel_reason: string | null;
   requested_at: string;
@@ -80,6 +107,7 @@ export interface DriverStatus {
   lat: number | null;
   lng: number | null;
   updated_at: string;
+  is_test: boolean;
 }
 
 export interface DriverProfile extends Profile {
@@ -189,4 +217,40 @@ export interface RideFull extends Ride {
   for_name: string | null;
   for_phone: string | null;
   cancelled_at: string | null;
+}
+
+export interface PromoCode {
+  code: string;
+  influencer: string;
+  contact: string | null;
+  percent: number;
+  uses_per_rider: number;
+  max_uses: number | null;
+  active: boolean;
+  starts_at: string;
+  ends_at: string | null;
+  notes: string | null;
+  created_at: string;
+}
+export interface PromoCodeStats { code: string; trips: number; booked: number; discount: number; fares: number; riders: number }
+
+export interface Referral {
+  id: string;
+  referrer_id: string;
+  friend_id: string;
+  status: 'available' | 'used' | 'void';
+  void_reason: string | null;
+  ride_id: string | null;
+  used_at: string | null;
+  created_at: string;
+}
+
+export interface DriverContract {
+  id: string;
+  driver_id: string;
+  version: string;
+  signed_name: string;
+  id_number: string | null;
+  signature: string;
+  signed_at: string;
 }

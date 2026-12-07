@@ -10,7 +10,7 @@ const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { sta
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "POST only" }, 405);
-  let body: { ride_id?: string; event?: string; secret?: string };
+  let body: { ride_id?: string; event?: string; secret?: string; referral_id?: string; messages?: { user_id: string; title: string; body: string; tag?: string; url?: string }[] };
   try { body = await req.json(); } catch { return json({ error: "bad json" }, 400); }
 
   // only the database knows the secret
@@ -18,6 +18,45 @@ Deno.serve(async (req) => {
   const keys = cfg?.[0];
   if (!keys?.vapid_private) return json({ error: "forbidden" }, 403);
   webpush.setVapidDetails(keys.vapid_subject, keys.vapid_public, keys.vapid_private);
+
+  // a friend signed up with someone's invite code: tell the person who invited them
+  if (body.event === "referral") {
+    const { data: ref } = await sb.from("referrals").select("referrer_id,friend_id,status").eq("id", body.referral_id).maybeSingle();
+    if (!ref || ref.status === "void") return json({ sent: 0 });
+    const [{ data: f }, { data: s }, { count }] = await Promise.all([
+      sb.from("profiles").select("full_name").eq("id", ref.friend_id).single(),
+      sb.from("settings").select("referral_pct").eq("id", 1).single(),
+      sb.from("referrals").select("id", { count: "exact", head: true }).eq("referrer_id", ref.referrer_id).eq("status", "available"),
+    ]);
+    const first = String(f?.full_name || "Your friend").trim().split(/\s+/)[0];
+    const pct = Number(s?.referral_pct ?? 10);
+    const n = count ?? 1;
+    const payload = { title: `🎉 ${first} joined Umdriveni with your code`, body: `You've got ${pct}% off your next trip${n > 1 ? ` — ${n} discounted trips waiting` : ""}. It's applied when you book.`, tag: `ref-${body.referral_id}`, url: "./?invite=1" };
+    const { data: subs } = await sb.from("push_subscriptions").select("id,endpoint,p256dh,auth").eq("user_id", ref.referrer_id);
+    let sent = 0;
+    await Promise.all((subs ?? []).map(async (x) => {
+      try { await webpush.sendNotification({ endpoint: x.endpoint, keys: { p256dh: x.p256dh, auth: x.auth } }, JSON.stringify(payload), { TTL: 3600 }); sent++; }
+      catch (e) { const code = (e as { statusCode?: number }).statusCode; if (code === 404 || code === 410) await sb.from("push_subscriptions").delete().eq("id", x.id); }
+    }));
+    return json({ sent });
+  }
+
+  // nightly driver statements / weekly recap (built by the database: private.statement_messages)
+  if (body.event === "push_batch") {
+    const msgs = (body.messages ?? []).slice(0, 2000);
+    const ids = [...new Set(msgs.map((m) => m.user_id))];
+    if (!ids.length) return json({ sent: 0 });
+    const { data: subs } = await sb.from("push_subscriptions").select("id,user_id,endpoint,p256dh,auth").in("user_id", ids);
+    let sent = 0;
+    await Promise.all(msgs.flatMap((m) => (subs ?? []).filter((x) => x.user_id === m.user_id).map(async (x) => {
+      try {
+        await webpush.sendNotification({ endpoint: x.endpoint, keys: { p256dh: x.p256dh, auth: x.auth } },
+          JSON.stringify({ title: m.title, body: m.body, tag: m.tag ?? "statement", url: m.url ?? "./" }), { TTL: 43200 });
+        sent++;
+      } catch (e) { const code = (e as { statusCode?: number }).statusCode; if (code === 404 || code === 410) await sb.from("push_subscriptions").delete().eq("id", x.id); }
+    })));
+    return json({ sent });
+  }
 
   const { data: ride } = await sb.from("rides").select("*").eq("id", body.ride_id).single();
   if (!ride) return json({ error: "ride not found" }, 404);
@@ -33,7 +72,8 @@ Deno.serve(async (req) => {
     if (ids.length) {
       const [{ data: cars }, { data: active }] = await Promise.all([
         sb.from("vehicles").select("driver_id,seats").in("driver_id", ids).eq("is_active", true).gte("seats", ride.passengers),
-        sb.from("profiles").select("id").in("id", ids).eq("is_active", true).eq("role", "driver"),
+        // test rides only reach test drivers, real rides only real drivers
+        sb.from("profiles").select("id").in("id", ids).eq("is_active", true).eq("role", "driver").eq("is_test", !!ride.is_test),
       ]);
       const ok = new Set((active ?? []).map((p) => p.id));
       userIds = (cars ?? []).map((c) => c.driver_id).filter((id) => ok.has(id));
@@ -51,7 +91,7 @@ Deno.serve(async (req) => {
     }
     if (body.event === "accepted") msg = { ...msg, title: "Your ride is ready — driver on the way", body: car || route };
     if (body.event === "arrived") msg = { ...msg, title: "Your driver has arrived", body: car ? `Look for ${car}` : "Your driver is outside" };
-    if (body.event === "completed") msg = { ...msg, title: "Trip complete", body: `Please pay ${money(ride.final_fare ?? ride.est_fare)} cash to your driver` };
+    if (body.event === "completed") msg = { ...msg, title: "Trip complete", body: "Thanks for riding with Umdriveni. Tap to rate your driver." };
   } else if (body.event === "cancelled") {
     if (ride.cancelled_by === "rider" && ride.driver_id) userIds = [ride.driver_id];
     else if (ride.cancelled_by !== "rider") userIds = [ride.rider_id];
@@ -64,7 +104,8 @@ Deno.serve(async (req) => {
 
   // admin alerts: every new request, and requests that expired with no driver
   let adminMsg: typeof msg | null = null;
-  if (body.event === "requested") {
+  if (ride.is_test) { /* QA test trips don't alert the office */ }
+  else if (body.event === "requested") {
     const { data: rp } = await sb.from("profiles").select("full_name,phone").eq("id", ride.rider_id).single();
     adminMsg = { title: `🚕 New ride request · ${money(ride.est_fare)}`,
       body: `${route} · ${ride.passengers} pax · ${ride.for_name || rp?.full_name || "Rider"} ${ride.for_phone || rp?.phone || ""}. Tap to send it to a driver.`,

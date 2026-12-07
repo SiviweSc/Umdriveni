@@ -1,5 +1,6 @@
 'use client';
 import { useState } from 'react';
+import Link from 'next/link';
 import { useAdmin } from '@/lib/admin-context';
 import { errorText, supabase } from '@/lib/supabase';
 import { must, useData } from '@/lib/use-data';
@@ -16,11 +17,20 @@ export default function RidersPage() {
     const sb = supabase();
     const [riders, rides] = await Promise.all([
       sb.from('profiles').select('*').in('role', ['rider', 'admin']).order('created_at', { ascending: false }).returns<Profile[]>(),
-      sb.from('rides').select('rider_id,status').eq('status', 'completed').returns<{ rider_id: string; status: string }[]>(),
+      sb.from('rides').select('rider_id,status,driver_rating,rider_flag,feedback_status').in('status', ['completed', 'cancelled']).limit(20000)
+        .returns<{ rider_id: string; status: string; driver_rating: number | null; rider_flag: string | null; feedback_status: string | null }[]>(),
     ]);
     const trips = new Map<string, number>();
-    for (const r of must(rides)) trips.set(r.rider_id, (trips.get(r.rider_id) ?? 0) + 1);
-    return { riders: must(riders), trips };
+    const stars = new Map<string, { n: number; sum: number; flags: number; open: number }>();
+    for (const r of must(rides)) {
+      if (r.status === 'completed') trips.set(r.rider_id, (trips.get(r.rider_id) ?? 0) + 1);
+      const x = stars.get(r.rider_id) ?? { n: 0, sum: 0, flags: 0, open: 0 };
+      if (r.driver_rating) { x.n++; x.sum += r.driver_rating; }
+      if (r.rider_flag) x.flags++;
+      if (r.feedback_status === 'open') x.open++;
+      stars.set(r.rider_id, x);
+    }
+    return { riders: must(riders), trips, stars };
   }, []);
   async function suspend(p: Profile) {
     if (p.is_active && !confirm(`Suspend ${p.full_name}? They won't be able to book rides.`)) return;
@@ -35,14 +45,15 @@ export default function RidersPage() {
       <input className="input" placeholder="Search name, phone or email" style={{ maxWidth: 360, marginBottom: 14 }} value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search riders" />
       <ErrorNote text={error} />
       {loading && !data ? <Loading /> : (
-        <div className="panel tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Joined</th><th>Trips</th><th>Status</th><th /></tr></thead><tbody>
+        <div className="panel tablewrap"><table><thead><tr><th>Name</th><th>Phone</th><th>Email</th><th>Joined</th><th>Trips</th><th>Drivers&apos; rating</th><th>Status</th><th /></tr></thead><tbody>
           {list.length ? list.slice(0, 500).map((r) => (
             <tr key={r.id}>
-              <td><b>{r.full_name}</b>{r.role === 'admin' && <> <span className="pill sun">admin</span></>}</td><td>{r.phone}</td><td>{r.email}</td><td>{when(r.created_at)}</td><td>{data?.trips.get(r.id) ?? 0}</td>
+              <td><Link className="link" href={`/admin/riders/${r.id}`}><b>{r.full_name}</b></Link>{r.role === 'admin' && <> <span className="pill sun">admin</span></>}{r.is_test && <> <span className="pill test">TEST</span></>}</td><td>{r.phone}</td><td>{r.email}</td><td>{when(r.created_at)}</td><td>{data?.trips.get(r.id) ?? 0}</td>
+              <td>{(() => { const st = data?.stars.get(r.id); return st?.n || st?.flags ? <>{st.n ? <b>{(st.sum / st.n).toFixed(1)}★</b> : null} {st.flags > 0 && <span className="pill amber">{st.flags} flag{st.flags > 1 ? 's' : ''}</span>}{st.open > 0 && <span className="pill red" style={{ marginLeft: 4 }}>{st.open} to check</span>}</> : <span className="muted small">—</span>; })()}</td>
               <td>{r.is_active ? <span className="pill green">Active</span> : <span className="pill red">Suspended</span>}</td>
               <td>{r.id !== a.profile?.id && <button className="btn sm ghost" onClick={() => suspend(r)}>{r.is_active ? 'Suspend' : 'Reactivate'}</button>}</td>
             </tr>
-          )) : <tr><td colSpan={7} className="muted">No riders.</td></tr>}
+          )) : <tr><td colSpan={8} className="muted">No riders.</td></tr>}
         </tbody></table></div>
       )}
     </>

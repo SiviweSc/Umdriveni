@@ -57,9 +57,9 @@ Deno.serve(async (req) => {
     return ok();
   }
 
-  const { data: ride } = await sb.from("rides").select("id,est_fare,wallet_applied,pay_status,payment_method").eq("id", d.m_payment_id).maybeSingle();
+  const { data: ride } = await sb.from("rides").select("id,est_fare,discount_amount,wallet_applied,pay_status,payment_method").eq("id", d.m_payment_id).maybeSingle();
   if (!ride) return fail("trip not found");
-  const due = Math.round((Number(ride.est_fare) - Number(ride.wallet_applied || 0)) * 100) / 100;
+  const due = Math.round((Number(ride.est_fare) - Number(ride.discount_amount || 0) - Number(ride.wallet_applied || 0)) * 100) / 100;
   if (Math.abs(Number(d.amount_gross) - due) > 0.01) return fail(`amount ${d.amount_gross} is not the R${due.toFixed(2)} due`);
 
   // 4. only a completed payment marks the trip paid

@@ -45,8 +45,16 @@ Deno.serve(async (req) => {
     if (!inv) return out({ error: "That email and invite code don't match an open partner invite. Check both with the Umdriveni office." }, 400);
   }
 
+  // invite-a-friend code (optional): must belong to someone, otherwise tell them before the account is made
+  const ref_code = invite_code ? "" : String(b.ref_code || "").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 20);
+  if (ref_code) {
+    const { data: who } = await sb.from("profiles").select("id").eq("ref_code", ref_code).eq("is_active", true).maybeSingle();
+    if (!who) return out({ error: "That invite code wasn't found. Check it with your friend, or clear the box to continue without one.", field: "ref_code" }, 400);
+  }
+
   const { error } = await sb.auth.admin.createUser({
-    email, password, email_confirm: true, user_metadata: { full_name, phone, date_of_birth: dobRaw, ...(invite_code ? { invite_code } : {}) },
+    email, password, email_confirm: true,
+    user_metadata: { full_name, phone, date_of_birth: dobRaw, ...(invite_code ? { invite_code } : {}), ...(ref_code ? { ref_code } : {}) },
   });
   if (error) {
     const m = error.message.toLowerCase();

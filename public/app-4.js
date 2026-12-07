@@ -250,7 +250,7 @@ async function renderDriver() {
     const r = st.trip, p = st.party || {};
     const target = r.status === 'in_progress' ? { lat: r.dropoff_lat, lng: r.dropoff_lng } : { lat: r.pickup_lat, lng: r.pickup_lng };
     const nav = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
-    const w = +r.wallet_applied || 0, due = Math.max(0, r.est_fare - w);
+    const w = (+r.wallet_applied || 0) + (+r.discount_amount || 0), due = Math.max(0, r.est_fare - w); // Umdriveni pays the driver any discount
     const cardPending = r.payment_method === 'card' && due > 0 && r.pay_status !== 'paid';
     const cash = r.payment_method === 'cash' && due > 0;
     const cashIn = st.cashIn ?? due, change = Math.max(0, Math.round((cashIn - due) * 100) / 100);

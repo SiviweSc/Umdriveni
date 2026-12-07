@@ -43,7 +43,7 @@ async function adminOverview(m) {
     ]);
     const regDrivers = new Set((profiles || []).filter((p) => p.role === 'driver' && (!adminRegion() || p.region === adminRegion())).map((p) => p.id));
     status = (status || []).filter((s) => regDrivers.has(s.driver_id));
-    const done = (rides || []).filter((r) => r.status === 'completed');
+    const done = (rides || []).filter((r) => r.status === 'completed' && !r.is_test); // QA test trips never count
     const sum = (a, k) => a.reduce((s, r) => s + Number(r[k] || 0), 0);
     const names = Object.fromEntries((profiles || []).map((p) => [p.id, p.full_name]));
     const byDriver = {};
@@ -58,7 +58,7 @@ async function adminOverview(m) {
     const ratings = done.filter((r) => r.rider_rating);
     $('#ov').innerHTML = `
       <div class="cards">
-        <div class="stat hl"><div class="tiny" style="opacity:.7">Your share (${S.settings.commission_pct}%${sum(done, 'partner_share') ? ' less partner share' : ''})</div><div class="n">${money2(sum(done, 'platform_fee') - sum(done, 'partner_share'))}</div></div>
+        <div class="stat hl"><div class="tiny" style="opacity:.7">Your share (${S.settings.commission_pct}%${sum(done, 'partner_share') ? ' less partner share' : ''})</div><div class="n">${money2(sum(done, 'platform_fee') - sum(done, 'partner_share') - sum(done, 'discount_amount'))}</div></div>
         ${sum(done, 'partner_share') ? `<div class="stat"><div class="tiny muted">Partner share${adminRegion() ? ` (${esc(regionName(adminRegion()))} ${regionById(adminRegion())?.partner_share_pct || 0}%)` : ''}</div><div class="n">${money2(sum(done, 'partner_share'))}</div></div>` : ''}
         <div class="stat"><div class="tiny muted">Total fares</div><div class="n">${money2(sum(done, 'final_fare'))}</div></div>
         <div class="stat"><div class="tiny muted">Driver earnings</div><div class="n">${money2(sum(done, 'driver_earnings'))}</div></div>

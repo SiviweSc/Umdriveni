@@ -26,6 +26,7 @@ const I = {
   phone: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/></svg>`,
   chat: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4V5Z"/></svg>`,
   shield: `<svg viewBox="0 0 32 32" fill="none"><path d="M16 3 5 7v8c0 7 4.7 12 11 14 6.3-2 11-7 11-14V7L16 3Z" fill="currentColor" opacity=".18" stroke="currentColor" stroke-width="2"/><path d="m11 16 3.5 3.5L21 13" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
+  gift: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7M7.5 8a2.5 2.5 0 0 1 0-5C10 3 12 8 12 8s2-5 4.5-5a2.5 2.5 0 0 1 0 5"/></svg>`,
   party: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m4 20 4.5-12 7.5 7.5L4 20Z"/><path d="M14 4v.01M19 9v.01M20 3l-2 2M13 9c1-2 3-3 5-3"/></svg>`,
   doc: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>`,
   wallet: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h12v4"/><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2Z"/><circle cx="16.5" cy="14.5" r="1.3" fill="currentColor"/></svg>`,
@@ -191,6 +192,7 @@ async function payByCard(rideId, btn, onDone) {
   await cardsOn();
   const { data, msg } = await yocoCall({ action: 'checkout', ride_id: rideId, onsite: true });
   if (msg) { reset(); return toast(msg, true); }
+  if (data?.test_paid) { reset(); return paymentDone(rideId, data.amount, onDone); } // QA test account: simulated card payment
   if (data?.onsite && data.uuid) {
     // PayFast Onsite: the card form opens in PayFast's secure window on top of Umdriveni; it tells us when it's done
     try { await loadPayfastEngine(data.engine); }
@@ -656,7 +658,7 @@ const promoImg = (u) => (/^https?:\/\//.test(u) ? u : new URL(u, location.origin
 const promoWhen = (p) => p.ends_at ? `Until ${new Date(p.ends_at).toLocaleString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}` : '';
 async function loadPromos() {
   const { data } = await sb.from('promos').select('*').order('sort', { ascending: false }).order('created_at', { ascending: false });
-  S.promos = (data || []).filter((p) => p.audience === 'all' || p.audience === S.profile?.role);
+  S.promos = (data || []).filter((p) => (p.audience === 'all' || p.audience === S.profile?.role) && (p.min_app || 0) <= APP_V);
   document.dispatchEvent(new CustomEvent('umd:promos'));
   return S.promos;
 }
@@ -669,17 +671,20 @@ function promoRide(p) {
   if (S.view !== 'rider') { S.view = 'rider'; route_().then(() => setTimeout(() => document.dispatchEvent(new CustomEvent('umd:goto', { detail: p })), 1500)); return; }
   document.dispatchEvent(new CustomEvent('umd:goto', { detail: p }));
 }
+const APP_V = 34; // posters can need this app version (promos.min_app)
+const isInviteLink = (u) => /^https:\/\/(www\.)?umdriveni\.app\/?\?invite=1$/.test(u || '');
 function promoButtons(p) {
   return `<div class="promo-actions">
     ${p.lat != null && S.profile?.role !== 'driver' ? `<button class="btn" data-pride>${I.car}Get a ride there</button>` : ''}
-    ${p.cta_url ? `<a class="btn ghost" data-plink href="${esc(p.cta_url)}" target="_blank" rel="noopener">${/wa\.me|whatsapp/i.test(p.cta_url) ? I.wa : ''}${esc(p.cta_label || 'More info')}</a>` : ''}
+    ${isInviteLink(p.cta_url) ? `<button class="btn" data-pinvite>${I.gift}${esc(p.cta_label || 'Invite friends')}</button>` : p.cta_url ? `<a class="btn ghost" data-plink href="${esc(p.cta_url)}" target="_blank" rel="noopener">${/wa\.me|whatsapp/i.test(p.cta_url) ? I.wa : ''}${esc(p.cta_label || 'More info')}</a>` : ''}
   </div>`;
 }
 // shows the newest poster this person hasn't seen yet — once only, even if they just close it
 async function showPopupPromo() {
   if (S.popupChecked || !S.profile || S.profile.role === 'admin') return;
   S.popupChecked = true;
-  const { data } = await sb.rpc('next_popup');
+  let { data, error } = await sb.rpc('next_popup_v', { p_app: APP_V });
+  if (error) ({ data } = await sb.rpc('next_popup'));
   const p = data?.[0];
   if (!p) return;
   try { if (localStorage.getItem('umd_promo_' + p.id)) { promoAct(p, 'seen'); return; } } catch {}
@@ -688,7 +693,7 @@ async function showPopupPromo() {
   o.className = 'overlay promo-pop';
   o.innerHTML = `<div class="promo-card" role="dialog" aria-modal="true" aria-label="${esc(p.title)}">
     <button class="promo-x" aria-label="Close">✕</button>
-    <div class="promo-tag">Zi Kipani · around you</div>
+    <div class="promo-tag">${p.lat == null && !p.venue_name ? 'From Umdriveni' : 'Zi Kipani · around you'}</div>
     <img src="${esc(promoImg(p.image_url))}" alt="${esc(p.title)}">
     <div class="promo-body"><b>${esc(p.title)}</b>${p.subtitle ? `<div class="small muted">${esc(p.subtitle)}</div>` : ''}${promoButtons(p)}</div>
   </div>`;
@@ -697,6 +702,7 @@ async function showPopupPromo() {
   $('.promo-x', o).onclick = () => close();
   $('[data-pride]', o) && ($('[data-pride]', o).onclick = () => { o.remove(); promoRide(p); });
   $('[data-plink]', o) && ($('[data-plink]', o).onclick = () => close('link'));
+  $('[data-pinvite]', o) && ($('[data-pinvite]', o).onclick = () => { close('link'); openInvite(); });
   document.body.appendChild(o);
 }
 async function openZiKipani() {
@@ -720,6 +726,7 @@ async function openZiKipani() {
     const p = list.find((x) => x.id === c.dataset.pid);
     $('[data-pride]', c) && ($('[data-pride]', c).onclick = () => { o.remove(); promoRide(p); });
     $('[data-plink]', c) && ($('[data-plink]', c).onclick = () => promoAct(p, 'link'));
+    $('[data-pinvite]', c) && ($('[data-pinvite]', c).onclick = () => { promoAct(p, 'link'); o.remove(); openInvite(); });
     $('img', c).onclick = () => { const v = document.createElement('div'); v.className = 'overlay promo-pop'; v.innerHTML = `<div class="promo-card"><button class="promo-x" aria-label="Close">✕</button><img src="${esc(promoImg(p.image_url))}" alt="${esc(p.title)}"></div>`; v.onclick = () => v.remove(); document.body.appendChild(v); };
   });
 }

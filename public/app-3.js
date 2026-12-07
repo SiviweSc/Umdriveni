@@ -11,9 +11,19 @@ async function renderRider() {
   // centre pin used when choosing a spot on the map (the map moves under it, like Uber / Bolt)
   $('.mapwrap').insertAdjacentHTML('beforeend', '<div class="centre-pin" id="cpin" hidden><div class="cp-label" id="cpLabel">Move the map</div><div class="cp-pin"></div><div class="cp-shadow"></div></div>');
   const st = { pickup: null, dropoff: null, quote: null, ride: null, tab: 'book', pay: 'cash', pax: 1, forOther: false, forName: '', forPhone: '', outside: false,
-    note: '', gps: 'idle', gpsMsg: '', mapPick: null, mapHint: '', carsOnline: 0, useWallet: true, changes: [] };
-  // money taken from the wallet for this quote (if the rider chooses to use it)
-  const walletUse = () => (st.useWallet && S.wallet?.balance > 0 && st.quote ? Math.min(S.wallet.balance, st.quote.fare) : 0);
+    note: '', gps: 'idle', gpsMsg: '', mapPick: null, mapHint: '', carsOnline: 0, useWallet: true, changes: [],
+    useReward: true, promo: null, promoOpen: false, promoMsg: '', promoTried: false };
+  // one discount per trip: a promo code if the rider applied one, otherwise an invite reward (if they have one)
+  const rewardsLeft = () => +(S.rewards?.available || 0);
+  const discPct = () => (st.promo ? +st.promo.percent : st.useReward && rewardsLeft() > 0 ? +S.rewards.pct : 0);
+  const discUse = () => (st.quote ? discountFor(st.quote.fare, discPct()) : 0);
+  // money taken from the wallet for this quote (if the rider chooses to use it), after the discount
+  const walletUse = () => (st.useWallet && S.wallet?.balance > 0 && st.quote ? Math.min(S.wallet.balance, st.quote.fare - discUse()) : 0);
+  const rideDisc = (r) => +r.discount_amount || 0;
+  const rideDue = (r) => Math.max(0, r.est_fare - rideDisc(r) - (+r.wallet_applied || 0));
+  const discLabel = (r) => (r.discount_kind === 'promo' ? `${+r.discount_pct}% off with ${r.discount_code}` : `${+r.discount_pct}% invite reward`);
+  const onRewards = () => { if (!st.ride && st.tab === 'book' && !st.mapPick) paint(); };
+  document.addEventListener('umd:rewards', onRewards); onCleanup(() => document.removeEventListener('umd:rewards', onRewards));
   $('#locBtn').onclick = () => st.gps !== 'busy' && useMyLocation();
   const onTrips = () => { if (!st.ride) { st.tab = 'history'; closeSearch(); exitMapPick(); paint(); } };
   // "Get a ride there" from a Zi Kipani poster
@@ -338,7 +348,7 @@ async function renderRider() {
         <div class="field" style="margin:12px 0 0"><input class="input" id="note" maxlength="80" placeholder="Note for the driver, e.g. green gate opposite the clinic" value="${esc(st.note)}"></div>
         <div class="fare" style="margin-top:12px">
           <div><div class="lbl">Your fare</div><div class="sub">${st.quote.km.toFixed(1)} km trip${st.quote.approachKm >= 0.5 ? ` + ${st.quote.approachKm.toFixed(1)} km from town to fetch you` : ''} · fixed price, paid upfront</div></div>
-          <div class="price">${money(st.quote.fare)}</div>
+          <div class="price">${discUse() ? `<s class="was">${money(st.quote.fare)}</s>` : ''}${money(st.quote.fare - discUse())}</div>
         </div>
         <div class="who">
           <div class="small" style="font-weight:800">Who's riding?</div>
@@ -358,6 +368,7 @@ async function renderRider() {
             <button data-pay="cash" class="${st.pay === 'cash' ? 'on' : ''}">Cash<small>pay driver</small></button>
           </div>
           ${S.wallet?.balance > 0 ? `<label class="wallet-use"><input type="checkbox" id="useW" ${st.useWallet ? 'checked' : ''}><span class="grow"><b>Use my Umdriveni wallet</b><span class="tiny muted">${money2(S.wallet.balance)} available</span></span><b>−${money2(walletUse() || Math.min(S.wallet.balance, st.quote.fare))}</b></label>` : ''}
+          ${discountBox()}
           <p class="tiny muted" style="margin:8px 2px 0">${payNote()}</p>
           </div></div>
         <div id="slide" style="margin-top:16px"></div>
@@ -375,10 +386,44 @@ async function renderRider() {
     $('#fName', el) && ($('#fName', el).oninput = (e) => (st.forName = e.target.value));
     $('#fPhone', el) && ($('#fPhone', el).oninput = (e) => (st.forPhone = e.target.value));
     $('#useW', el) && ($('#useW', el).onchange = (e) => { st.useWallet = e.target.checked; paint(); });
-    if ($('#slide', el)) slideToAccept($('#slide', el), `Slide to accept ${money(st.quote.fare)}`, requestRide);
+    $('#useR', el) && ($('#useR', el).onchange = (e) => { st.useReward = e.target.checked; paint(); });
+    $('#promoOpen', el) && ($('#promoOpen', el).onclick = () => { st.promoOpen = true; st.promoMsg = ''; paint(); setTimeout(() => $('#promoIn')?.focus(), 50); });
+    $('#promoX', el) && ($('#promoX', el).onclick = () => { st.promo = null; st.promoOpen = false; forgetCode(PROMO_KEY); paint(); });
+    const applyPromo = async () => {
+      const code = cleanCode($('#promoIn', el)?.value);
+      if (!code) return;
+      $('#promoGo', el).disabled = true;
+      const res = await checkPromo(code);
+      if (res?.ok) { st.promo = { code: res.code, percent: +res.percent }; st.promoOpen = false; st.promoMsg = ''; toast(res.message); }
+      else st.promoMsg = res?.message || 'That code didn\'t work';
+      paint();
+    };
+    $('#promoGo', el) && ($('#promoGo', el).onclick = applyPromo);
+    $('#promoIn', el) && ($('#promoIn', el).onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); applyPromo(); } });
+    // a promo link (?promo=CODE) opened earlier: try it once a price is showing
+    if (st.quote && !st.promo && !st.promoTried && storedPromo()) {
+      st.promoTried = true;
+      checkPromo(storedPromo()).then((res) => {
+        if (res?.ok) { st.promo = { code: res.code, percent: +res.percent }; toast(res.message); }
+        else { toast(res?.message || 'That promo code can\'t be used', true); forgetCode(PROMO_KEY); }
+        if (!st.ride) paint();
+      });
+    }
+    if ($('#slide', el)) slideToAccept($('#slide', el), `Slide to accept ${money(st.quote.fare - discUse())}`, requestRide);
+  };
+  const discountBox = () => {
+    const d = discUse(), pct = +(S.rewards?.pct || 10);
+    let h = '';
+    if (st.promo) h += `<div class="wallet-use on"><span class="ic-gift">${I.gift}</span><span class="grow"><b>Promo ${esc(st.promo.code)}</b><span class="tiny muted">${st.promo.percent}% off this trip${rewardsLeft() ? ' · your invite rewards stay for another trip' : ''}</span></span><b>−${money(d)}</b><button class="link small" id="promoX" style="margin-left:8px">Remove</button></div>`;
+    else if (rewardsLeft() > 0) h += `<label class="wallet-use"><input type="checkbox" id="useR" ${st.useReward ? 'checked' : ''}><span class="grow"><b>Use an invite reward · ${pct}% off</b><span class="tiny muted">${rewardsLeft()} discounted trip${rewardsLeft() === 1 ? '' : 's'} from friends who joined</span></span><b>−${money(discountFor(st.quote.fare, pct))}</b></label>`;
+    if (!st.promo) h += st.promoOpen
+      ? `<div class="promo-row"><input class="input" id="promoIn" maxlength="20" placeholder="Promo code" autocomplete="off" autocapitalize="characters" value="${esc(storedPromo())}"><button class="btn sm" id="promoGo">Apply</button></div>
+         ${st.promoMsg ? `<p class="tiny" style="color:#B3261E;margin:6px 2px 0">${esc(st.promoMsg)}</p>` : `<p class="tiny muted" style="margin:6px 2px 0">One discount per trip${rewardsLeft() && st.useReward ? ' — a promo code replaces your invite reward on this trip' : ''}.</p>`}`
+      : `<button class="link small" id="promoOpen" style="margin-top:8px">Have a promo code?</button>`;
+    return h;
   };
   const payNote = () => {
-    const w = walletUse(), due = Math.max(0, (st.quote?.fare || 0) - w);
+    const w = walletUse(), due = Math.max(0, (st.quote?.fare || 0) - discUse() - w);
     if (w && !due) return `Paid in full from your wallet (${money2(w)}).`;
     const part = w ? `${money2(w)} from your wallet, then ` : '';
     return st.pay === 'card' && S.cards
@@ -390,14 +435,15 @@ async function renderRider() {
   const paidHow = (r) => {
     const w = +r.wallet_applied || 0;
     const main = r.payment_method === 'card' ? `Card (${S.payFn === 'yoco' ? 'Yoco' : 'PayFast'})` : r.payment_method === 'wallet' ? 'Umdriveni wallet' : 'Cash at pickup';
-    return w && r.payment_method !== 'wallet' ? `${main} + ${money2(w)} wallet` : main;
+    const disc = rideDisc(r) ? ` · ${money(rideDisc(r))} off (${discLabel(r)})` : '';
+    return (w && r.payment_method !== 'wallet' ? `${main} + ${money2(w)} wallet` : main) + disc;
   };
   // what the rider must do to pay upfront, before the driver starts the trip
   const payPanel = (r) => {
-    const w = +r.wallet_applied || 0, due = Math.max(0, r.est_fare - w);
+    const w = +r.wallet_applied || 0, due = rideDue(r);
     if (!['requested', 'accepted', 'arrived'].includes(r.status)) return r.status === 'in_progress' ? `<div class="pay-panel ok">${I.shield}<div><b>Trip paid</b><div class="small">${paidHow(r)}</div></div></div>` : '';
-    if (!due) return `<div class="pay-panel ok">${I.shield}<div><b>Paid from your wallet</b><div class="small">${money2(w)} — nothing to pay at pickup.</div></div></div>`;
-    const wl = w ? `<div class="tiny" style="margin-top:2px">${money2(w)} already paid from your wallet.</div>` : '';
+    if (!due) return `<div class="pay-panel ok">${I.shield}<div><b>Nothing to pay at pickup</b><div class="small">Covered by your ${w ? 'wallet' : ''}${w && rideDisc(r) ? ' and ' : ''}${rideDisc(r) ? 'discount' : ''}.</div></div></div>`;
+    const wl = (rideDisc(r) ? `<div class="tiny" style="margin-top:2px">${money(rideDisc(r))} off — ${esc(discLabel(r))}.</div>` : '') + (w ? `<div class="tiny" style="margin-top:2px">${money2(w)} already paid from your wallet.</div>` : '');
     if (r.payment_method === 'card') {
       if (r.pay_status === 'paid') return `<div class="pay-panel ok">${I.shield}<div><b>Paid by card ✓</b><div class="small">Your driver can start the trip as soon as you're in.</div>${wl}</div></div>`;
       if (st.payConfirming === r.id) return `<div class="pay-panel ok">${I.shield}<div class="grow"><b>Card payment received</b><div class="small">PayFast is confirming it. This takes a few seconds.</div><button class="link small" id="payCheck" style="margin-top:6px">Check now</button></div></div>`;
@@ -419,13 +465,18 @@ async function renderRider() {
       p_approach_km: +(st.quote.approachKm || 0).toFixed(2), p_approach_min: +(st.quote.approachMin || 0).toFixed(1), p_payment_method: st.pay === 'card' && S.cards ? 'card' : 'cash', p_passengers: st.pax,
       p_for_name: st.forOther ? st.forName.trim() : null, p_for_phone: st.forOther ? st.forPhone.trim() : null,
       p_accept_fare: st.quote.fare, p_use_wallet: walletUse() > 0,
+      p_promo_code: st.promo?.code || null, p_use_reward: !st.promo && st.useReward && rewardsLeft() > 0,
     });
     if (error) {
       reset(); toast(errMsg(error), true);
+      if (st.promo && /promo code/i.test(errMsg(error))) { st.promo = null; forgetCode(PROMO_KEY); paint(); }
       if (/profile photo/i.test(errMsg(error))) route_();
       return;
     }
     if (data.wallet_applied > 0) loadWallet();
+    if (data.discount_kind === 'promo') forgetCode(PROMO_KEY);
+    st.promo = null; st.promoOpen = false; st.promoTried = true;
+    if (data.discount_kind) loadRewards();
     setRide(data);
     if (!notifOn() && pushSupported && Notification.permission === 'default') enableNotifications().then(() => paint());
   };
@@ -476,14 +527,13 @@ async function renderRider() {
     const r = st.ride, idx = ['requested', 'accepted', 'arrived', 'in_progress', 'completed'].indexOf(r.status);
     if (r.status === 'completed') {
       el.innerHTML = `<h2>You've arrived</h2>
-        <div class="fare" style="margin:14px 0"><div><div class="lbl">Trip paid</div><div class="sub">${paidHow(r)}</div></div><div class="price">✓ ${money(r.final_fare ?? r.est_fare)}</div></div>
+        <div class="fare" style="margin:14px 0"><div><div class="lbl">Trip paid</div><div class="sub">${paidHow(r)}</div></div><div class="price">✓ ${money((r.final_fare ?? r.est_fare) - rideDisc(r))}</div></div>
         ${st.changes.map(changeCard).join('')}
         <div style="margin-top:8px"><div class="kv"><span>Distance</span><b>${Number(r.est_distance_km).toFixed(1)} km</b></div>
         <div class="kv"><span>Driver</span><b>${esc(party?.driver_name || '')}</b></div></div>
-        <p class="small" style="margin-top:14px;font-weight:800">Rate your driver</p>
-        <div class="stars">${[1, 2, 3, 4, 5].map((n) => `<button data-star="${n}" class="${(r.rider_rating || 0) >= n ? 'on' : ''}">★</button>`).join('')}</div>
+        ${rateBlock(r)}
         <button class="btn block" style="margin-top:16px" id="done">Continue</button>`;
-      $$('[data-star]', el).forEach((b) => (b.onclick = async () => { await sb.rpc('rate_ride', { p_ride_id: r.id, p_rating: +b.dataset.star }); st.ride.rider_rating = +b.dataset.star; paint(); toast('Thanks for rating!'); }));
+      bindRate(el, st.ride, paint);
       $('#done', el).onclick = resetBooking;
       bindChange(el, loadChanges);
       return;
@@ -508,12 +558,12 @@ async function renderRider() {
         <div class="kv"><span>Drop-off</span><b>${esc(r.dropoff_address)}</b></div>
         ${r.for_name ? `<div class="kv"><span>Riding</span><b>${esc(r.for_name)} · ${esc(r.for_phone || '')}</b></div>` : ''}
         <div class="kv"><span>Passengers</span><b>${r.passengers || 1}</b></div>
-        <div class="kv"><span>Price</span><b>${money(r.est_fare)}</b></div>
+        <div class="kv"><span>Price</span><b>${rideDisc(r) ? `<s class="was">${money(r.est_fare)}</s> ` : ''}${money(r.est_fare - rideDisc(r))}</b></div>
       </div>
       ${payPanel(r)}
       ${st.changes.map(changeCard).join('')}
       <a class="btn wa block" style="margin-top:14px" target="_blank" rel="noopener" href="${waLink(r.for_phone || '', r.for_name
-        ? `Hi ${r.for_name}, I've booked you an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. ${r.payment_method === 'cash' ? `Pay the driver ${money(r.est_fare - (r.wallet_applied || 0))} cash at pickup. ` : 'It is already paid. '}Track your driver live here: ${tripLink(r.share_token)}`
+        ? `Hi ${r.for_name}, I've booked you an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. ${r.payment_method === 'cash' ? `Pay the driver ${money(rideDue(r))} cash at pickup. ` : 'It is already paid. '}Track your driver live here: ${tripLink(r.share_token)}`
         : `I'm on an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. Follow my trip live: ${tripLink(r.share_token)}`)}">${I.wa}Share trip on WhatsApp</a>
       ${r.status === 'requested' && Date.now() - new Date(r.requested_at) > 3 * 60000 ? `<div class="wait-card">
         <b>Waiting too long?</b>
@@ -561,7 +611,7 @@ async function renderRider() {
     $('#hl').innerHTML = (data || []).length ? data.map((r) => `
       <div class="req"><div class="row between"><b>${when(r.requested_at)}</b><span class="pill ${STATUS_PILL[r.status]}">${r.status.replace('_', ' ')}</span></div>
       <div class="small muted" style="margin-top:6px">${esc(r.pickup_address)} → ${esc(r.dropoff_address)}</div>
-      <div style="margin-top:6px;font-weight:600">${money(r.final_fare ?? r.est_fare)}${payBadge(r)}</div>
+      <div style="margin-top:6px;font-weight:600">${money((r.final_fare ?? r.est_fare) - rideDisc(r))}${rideDisc(r) ? ` <span class="pill green" style="margin-left:6px">${esc(discLabel(r))}</span>` : ''}${payBadge(r)}</div>
 
       ${r.status === 'cancelled' && r.cancel_reason ? `<div class="tiny muted" style="margin-top:4px">Cancelled: ${esc(r.cancel_reason)}</div>` : ''}</div>`).join('') : '<p class="muted">No trips yet.</p>';
   };
@@ -573,6 +623,8 @@ async function renderRider() {
   cardsOn().then((on) => { if (!on && st.pay === 'card') st.pay = 'cash'; if (!st.ride) paint(); });
   loadWallet().then(() => !st.ride && paint());
   loadChanges();
+  watchReferrals();
+  setTimeout(() => checkRewardNotice().then(() => { if (!st.ride && st.tab === 'book' && !st.mapPick) paint(); }), 1200);
   if (S.payReturn) { // back from the card gateway's payment page
     const pr = S.payReturn; S.payReturn = null;
     await cardsOn();

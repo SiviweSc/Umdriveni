@@ -68,7 +68,7 @@ Deno.serve(async (req) => {
   if (!u?.user) return out({ error: "Please sign in again." }, 401);
   const uid = u.user.id;
   const b = await req.json().catch(() => ({}));
-  const { data: me } = await sb.from("profiles").select("role,full_name,email").eq("id", uid).single();
+  const { data: me } = await sb.from("profiles").select("role,full_name,email,is_test").eq("id", uid).single();
   const isAdmin = me?.role === "admin";
   const c = pfConfig();
   const prov = await provider();
@@ -76,8 +76,9 @@ Deno.serve(async (req) => {
   if (b.action === "status") {
     const { data: t } = await sb.from("payment_config").select("value,updated_at").eq("name", "payfast_test").maybeSingle();
     // On the sandbox no real money moves, so only admins may pick Card there.
-    const connected = prov === "payfast" && c.configured && (!c.sandbox || isAdmin);
-    return out({ provider: prov, active: prov === "payfast", connected, configured: c.configured, sandbox: c.sandbox, passphrase: !!c.passphrase, merchant: isAdmin ? c.id : undefined, lastTest: isAdmin ? t : undefined });
+    // QA test accounts always get Card: their payments are simulated, no money moves
+    const connected = !!me?.is_test || (prov === "payfast" && c.configured && (!c.sandbox || isAdmin));
+    return out({ test: !!me?.is_test, provider: me?.is_test ? "payfast" : prov, active: prov === "payfast", connected, configured: c.configured, sandbox: c.sandbox, passphrase: !!c.passphrase, merchant: isAdmin ? c.id : undefined, lastTest: isAdmin ? t : undefined });
   }
 
   if (b.action === "use") {
@@ -108,13 +109,22 @@ Deno.serve(async (req) => {
   }
 
   if (b.action === "checkout") {
+    const due = Math.round((Number(ride.est_fare) - Number(ride.discount_amount || 0) - Number(ride.wallet_applied || 0)) * 100) / 100;
+    if (ride.is_test) {
+      // QA test trip: pretend the card went through, so testers can run the whole flow without real money
+      if (!isRider) return out({ error: "Only the person who booked can pay for this trip." }, 403);
+      if (ride.payment_method !== "card") return out({ error: "This trip is paid in cash." }, 400);
+      if (!["accepted", "arrived"].includes(ride.status)) return out({ error: "You can pay once a driver has accepted your ride, before the trip starts." }, 400);
+      await sb.from("rides").update({ pay_status: "paid", paid_at: new Date().toISOString(), paid_amount: due, pay_provider: "test", pay_ref: "TEST" }).eq("id", ride.id);
+      return out({ test_paid: true, amount: due });
+    }
     if (prov !== "payfast" || !c.configured) return out({ error: "Card payments aren't switched on yet. Pay cash for now." }, 503);
     if (c.sandbox && !isAdmin) return out({ error: "Card payments aren't switched on yet. Pay cash for now." }, 503);
     if (!isRider) return out({ error: "Only the person who booked can pay for this trip." }, 403);
     if (ride.payment_method !== "card") return out({ error: "This trip is paid in cash." }, 400);
     if (!["accepted", "arrived"].includes(ride.status)) return out({ error: "You can pay once a driver has accepted your ride, before the trip starts." }, 400);
     if (ride.pay_status === "paid") return out({ error: "This trip is already paid." }, 400);
-    const amount = Math.round((Number(ride.est_fare) - Number(ride.wallet_applied || 0)) * 100) / 100;
+    const amount = due;
     if (!(amount >= 5)) return out({ error: "The amount is too small for a card payment (R5 minimum). Pay the rest in cash." }, 400);
     const origin = appOrigin(req);
     const back = (r: string) => `${origin}/?pay=${r}&ride=${ride.id}`;

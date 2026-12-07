@@ -1,0 +1,8 @@
+-- v34: driver statements. Applied to the live project as migrations "driver_statements" and "statement_owner_wording".
+-- public.driver_statements(p_from date, p_to date, p_driver uuid default null): one row per driver per South African day:
+--   trips, fares, discounts, cash_kept, change_credit, card_paid, wallet_paid, earnings, commission, partner_share,
+--   due = cash_kept − earnings (positive: driver hands over to Umdriveni; negative: Umdriveni pays the driver).
+--   Drivers see their own, partners their area, the owner everyone. Test drivers only count test trips, real drivers only real trips.
+-- private.statement_messages(day) builds tonight's pushes (each driver who worked; the weekly recap Mon–Sun on Sundays; the owner's totals),
+-- private.send_statements() sends them through the notify function ("push_batch"),
+-- pg_cron job "umdriveni-statements" runs it every night at 22:00 South African time (0 20 * * * UTC).

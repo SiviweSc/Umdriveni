@@ -247,3 +247,32 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - **/driver** is the driver app (`src/components/driver`): sign in, set own password, terms, profile + licence, car, go online/offline with GPS, live ride requests (sound + vibration), accept, trip (navigate, arrived, card/cash payment with change to wallet, start, complete, cancel with reason), rate the rider, earnings and settling-up line. Drivers who open umdriveni.app are sent to /driver; the old one stays at `/?classic=driver`.
 - **Picks up where the driver left off**: the session stays on the phone (Supabase refreshes it); online status, the current trip and the driver's position come back from the database; the cash typed in for a trip, unfinished profile/car forms and a rating still to give are kept on the phone (`memory` in `src/lib/session.ts`). The screen stays on while online (Wake Lock), and everything reloads when the app comes back to the front.
 - **Saved logins / automatic sign-in**: after a typed sign-in (or setting a new password) drivers are asked "Save your login on this phone?"; Yes stores it in the phone's password manager (Credential Management API, Chrome/Android). If the session is ever lost, the saved login signs them straight back in. Riders get the same in the classic app (the phone offers to save the password; `signInWithSavedLogin` on start). On iPhone, Safari's own Save Password prompt does this (forms use `autocomplete="username"/"current-password"`). Signing out stops automatic sign-in (`preventSilentAccess`).
+
+## v33 — invite a friend, promo codes, driver contract, profiles & ratings, QA test accounts
+- **Invite a friend:** every account has an invite code (rider menu → Invite friends: WhatsApp share, copy code/link `?ref=CODE`).
+  Each friend who signs up with it = one trip at `settings.referral_pct` (10%) off. One discount per trip, chosen at booking.
+  A friend whose cellphone number already had an account is recorded but not counted. Cancelled before the trip starts → reward comes back.
+  The inviter gets a push notification and an in-app "🎉 X joined" pop-up (table `referrals`, realtime).
+- **Promo codes** (`promo_codes`, admin → Invites & promo codes): e.g. THANDO = 5% off, per-rider and total limits, end date, pause.
+  Riders type it under "Have a promo code?" or open `?promo=CODE`. Results per code via `promo_code_stats()`.
+- **Who pays:** `rides.discount_amount` comes out of the owner's share only. `est_fare`, `driver_earnings` (75%) and `partner_share` stay on the full fare;
+  the rider pays `est_fare − discount_amount − wallet_applied` (start_trip, payfast, payfast-itn and yoco all use this).
+- **Driver contract** (`src/lib/contract.ts`, `driver_contracts`, `sign_contract`): drivers sign with name + finger signature in /driver.
+  `settings.contract_required` (Drivers page switch) makes the database refuse going online / accepting without it. Changing the text: bump
+  `CONTRACT_VERSION` and `settings.contract_version`.
+- **Ratings & comments:** riders and drivers can add a comment; 1–2★ (or 3★ with a comment, or a rude/other flag) opens `feedback_status='open'`.
+  Admin: /admin/feedback, /admin/drivers/[id], /admin/riders/[id]; "Mark as dealt with" → `resolve_feedback()`.
+- **QA test accounts:** `profiles.is_test`. Test riders' rides only reach test drivers (RLS, accept_ride, assign_ride, notify), test cars are hidden from real
+  riders, card payments are simulated, no office alerts, and test trips never count in earnings. Toggle on any driver/rider profile.
+
+## v34 — driver statements, signed contracts on profiles, invite poster
+- **Statements:** `driver_statements(from, to, driver?)` (see supabase/migrations/20261206b_driver_statements.sql). Driver app → "My statements"
+  (today / this week / last week, day by day), and a "Your week is done" card on Sundays. Admin → Driver statements (daily or weekly, WhatsApp each driver).
+  pg_cron `umdriveni-statements` pushes every driver who worked their statement at 22:00 SAST, plus the weekly recap on Sundays; the owner gets the totals.
+  Due = cash kept − earnings (`cash_kept()` treats old cash trips with no amount recorded as paid in full).
+- **Signed contracts:** stored in `driver_contracts`; shown with the signature on the driver's "My signed contract" and the admin driver profile,
+  with Download / print (save as PDF).
+- **Contract prompt:** drivers who haven't signed see the contract every time they open the app and can "Skip for now" (plus a reminder on the home screen)
+  until the owner switches on "Require a signed contract".
+- **Invite poster:** `public/images/promos/invite-friends.jpg`, a one-time pop-up for riders (promos.min_app = 34, `next_popup_v`), with an
+  "Invite friends now" button that opens the invite screen. Shown once per rider; after closing it stays under Zi Kipani only.

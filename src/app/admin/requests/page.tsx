@@ -12,7 +12,7 @@ import { ErrorNote, Loading } from '@/components/ui';
 
 const EXPIRE_MIN = 12; // requests nobody accepts are cancelled after 12 minutes (expire_ride_requests)
 type Person = Pick<Profile, 'id' | 'full_name' | 'phone'>;
-type DriverRow = Pick<Profile, 'id' | 'full_name' | 'phone' | 'onboarded' | 'region'>;
+type DriverRow = Pick<Profile, 'id' | 'full_name' | 'phone' | 'onboarded' | 'region' | 'is_test'>;
 
 export default function RequestsPage() {
   const a = useAdmin();
@@ -24,7 +24,7 @@ export default function RequestsPage() {
     const sb = supabase();
     const since = new Date(Date.now() - 3 * 3600000).toISOString();
     let rq = sb.from('rides').select('*').gte('requested_at', since).in('status', ['requested', 'cancelled']).order('requested_at', { ascending: false });
-    let dq = sb.from('profiles').select('id,full_name,phone,onboarded,region').eq('role', 'driver').eq('is_active', true);
+    let dq = sb.from('profiles').select('id,full_name,phone,onboarded,region,is_test').eq('role', 'driver').eq('is_active', true);
     if (a.region) { rq = rq.eq('region', a.region); dq = dq.eq('region', a.region); }
     const [rides, drivers, cars, status, busy] = await Promise.all([
       rq.returns<RideFull[]>(), dq.returns<DriverRow[]>(),
@@ -86,13 +86,13 @@ export default function RequestsPage() {
               const p = { name: r.for_name || booker?.full_name || 'Rider', phone: r.for_phone || booker?.phone || '' };
               const carOf = (id: string) => data.cars.find((c) => c.driver_id === id);
               const fit = data.drivers
-                .filter((d) => d.onboarded && carOf(d.id) && carOf(d.id)!.seats >= (r.passengers || 1) && !data.busy.has(d.id))
+                .filter((d) => d.onboarded && !!d.is_test === !!r.is_test && carOf(d.id) && carOf(d.id)!.seats >= (r.passengers || 1) && !data.busy.has(d.id))
                 .sort((x, y) => Number(!!data.online.get(y.id)) - Number(!!data.online.get(x.id)));
               const waited = minsAgo(r.requested_at), left = Math.max(0, EXPIRE_MIN - waited);
               const driverText = (d: DriverRow) => `Hi ${d.full_name.split(' ')[0]}, Umdriveni ride request:\n\n📍 Pickup: ${r.pickup_address}\n🏁 Drop-off: ${r.dropoff_address}\n👥 ${r.passengers || 1} passenger(s) · ${money(r.est_fare)} ${r.payment_method === 'card' ? 'card' : 'cash'}\n🙋 ${p.name} ${p.phone}\n\nPlease open Umdriveni and accept it: ${appUrl}`;
               return (
                 <div key={r.id} className="req alert">
-                  <div className="row between"><b style={{ fontSize: 20 }}>{money(r.est_fare)}</b><span className={`pill ${left <= 4 ? 'red' : 'amber'}`}>Waiting {waited} min · {left} min left</span></div>
+                  <div className="row between"><b style={{ fontSize: 20 }}>{money(r.est_fare)}{r.is_test && <span className="pill test" style={{ marginLeft: 8, fontSize: 11 }}>TEST</span>}</b><span className={`pill ${left <= 4 ? 'red' : 'amber'}`}>Waiting {waited} min · {left} min left</span></div>
                   <div className="small" style={{ marginTop: 8 }}><b>From:</b> {r.pickup_address}<br /><b>To:</b> {r.dropoff_address}</div>
                   <div className="tiny muted" style={{ marginTop: 4 }}>
                     {r.passengers || 1} passenger{(r.passengers || 1) > 1 ? 's' : ''} · {Number(r.est_distance_km).toFixed(1)} km · {r.payment_method === 'card' ? 'Card' : 'Cash'}{!a.region && r.region ? ` · ${a.regionName(r.region)}` : ''}

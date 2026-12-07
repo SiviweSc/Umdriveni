@@ -86,7 +86,7 @@ Deno.serve(async (req) => {
     if (ride.payment_method !== "card") return out({ error: "This trip is paid in cash." }, 400);
     if (!["accepted", "arrived"].includes(ride.status)) return out({ error: "You can pay once a driver has accepted your ride, before the trip starts." }, 400);
     if (ride.pay_status === "paid") return out({ error: "This trip is already paid." }, 400);
-    const amount = Math.round((Number(ride.est_fare) - Number(ride.wallet_applied || 0)) * 100);
+    const amount = Math.round((Number(ride.est_fare) - Number(ride.discount_amount || 0) - Number(ride.wallet_applied || 0)) * 100);
     if (!(amount >= 200)) return out({ error: "Amount too small for card payment." }, 400);
     const origin = appOrigin(req);
     const back = (r: string) => `${origin}/?pay=${r}&ride=${ride.id}`;

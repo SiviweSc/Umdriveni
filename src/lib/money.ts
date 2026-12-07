@@ -25,20 +25,28 @@ export interface MoneySplit {
   fares: number;
   driverEarnings: number;
   partnerShare: number;
-  /** Umdriveni's commission after the partner's share has come out of it */
+  /** invite-reward and promo-code discounts, paid out of Umdriveni's commission */
+  discounts: number;
+  /** Umdriveni's commission after the partner's share and rider discounts have come out of it */
   ownerShare: number;
 }
 
-/** Totals for completed rides. The partner's share is paid out of Umdriveni's commission. */
-export function splitTotals(rides: Pick<Ride, 'status' | 'final_fare' | 'platform_fee' | 'partner_share' | 'driver_earnings'>[]): MoneySplit {
-  const done = rides.filter((r) => r.status === 'completed');
+type MoneyRide = Pick<Ride, 'status' | 'final_fare' | 'platform_fee' | 'partner_share' | 'driver_earnings'> & { discount_amount?: number | null; is_test?: boolean | null };
+
+/**
+ * Totals for completed rides. The partner's share and any rider discount are paid out of Umdriveni's commission;
+ * the driver always earns on the full fare. QA test trips never count.
+ */
+export function splitTotals(rides: MoneyRide[]): MoneySplit {
+  const done = rides.filter((r) => r.status === 'completed' && !r.is_test);
   const sum = (f: (r: (typeof done)[number]) => number) => round2(done.reduce((t, r) => t + f(r), 0));
   return {
     trips: done.length,
     fares: sum((r) => n(r.final_fare)),
     driverEarnings: sum((r) => n(r.driver_earnings)),
     partnerShare: sum((r) => n(r.partner_share)),
-    ownerShare: sum((r) => n(r.platform_fee) - n(r.partner_share)),
+    discounts: sum((r) => n(r.discount_amount)),
+    ownerShare: sum((r) => n(r.platform_fee) - n(r.partner_share) - n(r.discount_amount)),
   };
 }
 
@@ -60,3 +68,8 @@ export function groupShare<T extends Pick<Ride, 'final_fare' | 'partner_share'>>
 
 /** What the database records as the partner's share for a completed fare. */
 export const partnerShareOf = (fare: number, pct: number): number => round2((fare * pct) / 100);
+
+/** Cash the driver kept for a trip. Older cash trips have no amount recorded: the driver collected everything due. */
+export const cashKept = (r: { cash_received?: number | null; payment_method?: string | null; final_fare?: number | null; est_fare?: number | null; discount_amount?: number | null; wallet_applied?: number | null }): number =>
+  r.cash_received != null ? Number(r.cash_received) || 0
+    : r.payment_method === 'cash' ? Math.max(0, Number(r.final_fare ?? r.est_fare ?? 0) - Number(r.discount_amount ?? 0) - Number(r.wallet_applied ?? 0)) : 0;

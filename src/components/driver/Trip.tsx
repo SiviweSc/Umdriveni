@@ -9,6 +9,7 @@ import type { RideFull } from '@/lib/database.types';
 import { useToast } from '@/components/Toast';
 
 export type TripRide = RideFull & { pay_status: string; paid_amount: number | null; wallet_applied: number; approach_km?: number };
+const discLabel = (r: TripRide) => (r.discount_kind === 'promo' ? `promo ${r.discount_code}` : 'invite reward');
 export type Party = { rider_name: string; rider_phone: string; rider_photo: string; for_name: string; for_phone: string };
 export type Badge = { first_name: string; photo: string; rating: number | null; ratings: number; trips: number; no_shows: number };
 
@@ -31,7 +32,9 @@ export function TripView({ ride, party, badge, onChange, onRate }: {
   onChange: (r: TripRide | null) => void; onRate: (rideId: string, name: string, noShow: boolean) => void;
 }) {
   const toast = useToast();
-  const due = Math.max(0, Number(ride.est_fare) - Number(ride.wallet_applied || 0));
+  // the rider pays the fare less any discount (Umdriveni pays you that part) and wallet money
+  const disc = Number(ride.discount_amount || 0);
+  const due = Math.max(0, Number(ride.est_fare) - disc - Number(ride.wallet_applied || 0));
   // the cash typed in is remembered per trip, so it survives closing the app
   const [cashIn, setCashInState] = useState<number>(memory.get(`cash_${ride.id}`, due));
   const setCashIn = (v: number) => { setCashInState(v); memory.set(`cash_${ride.id}`, v); };
@@ -93,9 +96,11 @@ export function TripView({ ride, party, badge, onChange, onRate }: {
         <div className="kv"><span>Drop-off</span><b>{ride.dropoff_address}</b></div>
         <div className="kv"><span>Passengers</span><b>{ride.passengers || 1}</b></div>
         <div className="kv"><span>Fare (fixed, paid upfront)</span><b>{money(ride.est_fare)}</b></div>
+        {disc > 0 && <div className="kv"><span>Rider discount ({discLabel(ride)})</span><b>−{money(disc)} · paid by Umdriveni</b></div>}
       </div>
+      {disc > 0 && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>You still earn on the full {money(ride.est_fare)}. The {money(disc)} discount comes off Umdriveni&apos;s share, not yours.</p>}
       {ride.status !== 'in_progress' && (!due
-        ? <div className="pay-panel ok"><span>🛡️</span><div><b>Paid from the rider&apos;s wallet</b><div className="small">Nothing to collect.</div></div></div>
+        ? <div className="pay-panel ok"><span>🛡️</span><div><b>Nothing to collect</b><div className="small">Covered by the rider&apos;s wallet{disc > 0 ? ' and discount' : ''}.</div></div></div>
         : ride.payment_method === 'card'
           ? (ride.pay_status === 'paid'
             ? <div className="pay-panel ok"><span>🛡️</span><div><b>Paid by card ✓ {money(ride.paid_amount ?? due)}</b><div className="small">Don&apos;t take cash for this trip.</div></div></div>
@@ -140,8 +145,9 @@ export function RateRider({ rideId, name, noShow, onClose }: { rideId: string; n
   const toast = useToast();
   const [stars, setStars] = useState(noShow ? 1 : 5);
   const [flag, setFlag] = useState<string | null>(noShow ? 'no_show' : null);
+  const [comment, setComment] = useState('');
   async function save() {
-    const { error } = await supabase().rpc('rate_rider', { p_ride_id: rideId, p_rating: stars, p_flag: flag });
+    const { error } = await supabase().rpc('rate_rider', { p_ride_id: rideId, p_rating: stars, p_flag: flag, p_comment: comment.trim() || null });
     if (error) return toast(errorText(error), true);
     toast('Thanks: rating saved'); onClose();
   }
@@ -156,6 +162,8 @@ export function RateRider({ rideId, name, noShow, onClose }: { rideId: string; n
             <button key={k} type="button" className={flag === k ? 'on' : ''} onClick={() => setFlag(flag === k ? null : k!)}>{l}</button>
           ))}
         </div>
+        <textarea className="input" rows={2} maxLength={500} style={{ marginTop: 12 }} value={comment} onChange={(e) => setComment(e.target.value)}
+          placeholder={stars <= 3 || flag ? 'Tell the office what happened (optional)' : 'Comment for the office (optional)'} />
         <button className="btn block" style={{ marginTop: 16 }} onClick={save}>Save rating</button>
         <button className="btn ghost block" style={{ marginTop: 8 }} onClick={onClose}>Skip</button>
       </div>

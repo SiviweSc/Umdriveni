@@ -34,6 +34,7 @@ async function boot() {
 addEventListener('popstate', () => route_());
 async function route_() {
   runCleanup();
+  captureCodes(); // ?ref= invite links, ?promo= influencer links
   const pp = new URLSearchParams(location.search);
   if (/^test-/.test(pp.get('pay') || '')) { // back from an admin PayFast test payment
     setTimeout(() => toast(pp.get('pay') === 'test-success' ? 'Test payment done. PayFast confirms it in a few seconds: see Rates & settings → Card payments (PayFast).' : 'Test payment cancelled.', pp.get('pay') !== 'test-success'), 1500);
@@ -45,7 +46,8 @@ async function route_() {
   if (/^\/apply\/?$/.test(location.pathname) || pp.has('apply')) return renderApply(); // apply to drive, no sign-in needed
   if (!S.session && (/^\/partner\/?$/.test(location.pathname) || pp.has('partner'))) return renderAuth('register', 'partner'); // area partner company sign-up
   if (!S.session) {
-    S.profile = null;
+    S.profile = null; markTestMode();
+    if (storedRef() && !seen('umd_welcomed')) { seen('umd_welcomed', '1'); return renderAuth('register'); } // opened a friend's invite link
     return seen('umd_welcomed') ? renderAuth() : renderWelcome();
   }
   let { data: profile } = await sb.from('profiles').select('*').eq('id', S.session.user.id).single();
@@ -54,6 +56,7 @@ async function route_() {
     ({ data: profile } = await sb.from('profiles').select('*').eq('id', S.session.user.id).single());
   }
   S.profile = profile;
+  markTestMode();
   if (!profile) return renderMessage('We could not load your account', 'Please sign out and try again.');
   if (!profile.is_active) return renderMessage('Account suspended', 'Your Umdriveni account has been suspended. Contact the Umdriveni office for help.');
   refreshPush();
@@ -120,6 +123,7 @@ function openMenu() {
   const p = S.profile;
   const items = [];
   if (p.role !== 'admin') items.push(['user', 'My profile', openProfile]);
+  if (S.view === 'rider') items.push(['gift', `Invite friends · ${S.rewards?.pct ?? S.settings?.referral_pct ?? 10}% off${S.rewards?.available ? ` (${S.rewards.available} ready)` : ''}`, openInvite]);
   if (S.view === 'rider') items.push(['trips', 'My trips', () => document.dispatchEvent(new CustomEvent('umd:trips'))]);
   items.push(['party', `Zi Kipani · what's on${S.promos?.length ? ` (${S.promos.length})` : ''}`, openZiKipani]);
   if (p.role !== 'admin') items.push(['wallet', `Umdriveni wallet${S.wallet ? ' · ' + money2(S.wallet.balance) : ''}`, openWallet]);
@@ -194,6 +198,8 @@ function renderAuth(mode, who = 'rider') {
         <div class="field"><label>Date of birth</label><input class="input" name="date_of_birth" type="date" required max="${adultMaxDate(18)}" min="1920-01-01" autocomplete="bday">
           <div class="tiny muted" style="margin-top:4px">You must be 18 or older to use Umdriveni.</div></div>` : ''}
       <div class="field"><label>Email</label><input class="input" name="email" type="email" required autocomplete="username" inputmode="email" value="${esc(params.get('email') || '')}"></div>
+      ${mode === 'register' && who === 'rider' ? `<div class="field"><label>Friend's invite code <span class="muted">(optional)</span></label><input class="input" name="ref_code" maxlength="20" autocomplete="off" style="text-transform:uppercase;letter-spacing:.08em" value="${esc(storedRef())}" placeholder="e.g. THANDOK7QX">
+          ${storedRef() ? '<div class="tiny" style="margin-top:4px;color:var(--green);font-weight:700">🎁 You were invited by a friend — they get a discount when you join.</div>' : ''}</div>` : ''}
       ${who === 'partner' ? `<div class="field"><label>Invite code</label><input class="input" name="invite_code" required maxlength="12" autocomplete="off" style="text-transform:uppercase;letter-spacing:.12em" value="${esc(params.get('code') || '')}" placeholder="6 letters / numbers"></div>` : ''}
       <div class="field"><label>${who === 'driver' ? 'Password (temporary password the first time)' : 'Password'}</label><input class="input" name="password" type="password" required minlength="6" autocomplete="${mode === 'register' ? 'new-password' : 'current-password'}"></div>
       <div id="authMsg"></div>
@@ -233,13 +239,14 @@ function renderAuth(mode, who = 'rider') {
         f.full_name = `${f.first_name.trim()} ${f.last_name.trim()}`.replace(/\s+/g, ' ');
         // create the rider account without any email (no rate limit), then sign straight in
         const { data, error } = await sb.functions.invoke('register', {
-          body: { email: f.email.trim(), password: f.password, full_name: f.full_name.trim(), phone: f.phone.trim(), date_of_birth: f.date_of_birth, ...(who === 'partner' ? { invite_code: (f.invite_code || '').trim() } : {}) },
+          body: { email: f.email.trim(), password: f.password, full_name: f.full_name.trim(), phone: f.phone.trim(), date_of_birth: f.date_of_birth, ...(who === 'partner' ? { invite_code: (f.invite_code || '').trim() } : { ref_code: cleanCode(f.ref_code) }) },
         });
         if (error || data?.error) {
           let m = data?.error || error?.message;
           try { m = (await error.context.json()).error || m; } catch {}
           throw new Error(m);
         }
+        forgetCode(REF_KEY);
         const { error: e2 } = await sb.auth.signInWithPassword({ email: f.email.trim(), password: f.password });
         if (e2) msg('Account created! Please sign in.', 'ok');
         else rememberLogin(f.email.trim().toLowerCase(), f.password, f.full_name);

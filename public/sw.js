@@ -1,7 +1,7 @@
 // Umdriveni service worker: keeps the app shell on the phone so it opens instantly,
 // and shows ride notifications even when the app is closed.
-const CACHE = 'umdriveni-v32';
-const SHELL = ['./', 'index.html', 'styles-1.css', 'styles-2.css', 'app-1.js', 'app-2.js', 'app-3.js', 'app-4.js', 'app-5.js', 'app-6.js', 'app-7.js', 'maps-google.js', 'config.js', 'manifest.json', 'icons/icon-192.png', 'images/hero-mobile.jpg', 'favicon.svg'];
+const CACHE = 'umdriveni-v34';
+const SHELL = ['./', 'index.html', 'styles-1.css', 'styles-2.css', 'app-1.js', 'app-2.js', 'app-3.js', 'app-4.js', 'app-5.js', 'app-6.js', 'app-7.js', 'app-8.js', 'maps-google.js', 'config.js', 'manifest.json', 'icons/icon-192.png', 'images/hero-mobile.jpg', 'favicon.svg'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -40,7 +40,8 @@ self.addEventListener('notificationclick', (e) => {
   e.notification.close();
   const target = new URL(e.notification.data?.url || './', self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    for (const c of list) if (c.url.startsWith(self.registration.scope)) { c.focus(); return; }
+    // an open Umdriveni tab: bring it forward, and open the right screen when the alert points somewhere specific (statements, invites)
+    for (const c of list) if (c.url.startsWith(self.registration.scope)) { const go = new URL(target).search && c.url !== target && 'navigate' in c; return c.focus().then((w) => (go ? (w || c).navigate(target) : w)); }
     return self.clients.openWindow(target);
   }));
 });

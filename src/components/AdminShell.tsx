@@ -11,18 +11,21 @@ const SCREENS: { href: string; label: string; partnerLabel?: string; partner?: b
   { href: '/admin/requests', label: 'Ride requests', partner: true },
   { href: '/admin', label: 'Overview' },
   { href: '/admin/earnings', label: 'Partner earnings', partnerLabel: 'My earnings', partner: true },
+  { href: '/admin/statements', label: 'Driver statements', partner: true },
   { href: '/admin/live', label: 'Live map', partner: true },
   { href: '/admin/rides', label: 'Rides', partner: true },
   { href: '/admin/drivers', label: 'Drivers', partner: true },
+  { href: '/admin/feedback', label: 'Ratings & feedback', partner: true },
   { href: '/admin/cars', label: 'Cars', partner: true },
   { href: '/admin/places', label: 'Places', partner: true },
   { href: '/admin/riders', label: 'Riders' },
   { href: '/admin/applications', label: 'Driver applications' },
   { href: '/admin/wallets', label: 'Wallets' },
+  { href: '/admin/promo-codes', label: 'Invites & promo codes' },
   { href: '/admin/posters', label: 'Zi Kipani posters' },
   { href: '/admin/settings', label: 'Rates & settings' },
 ];
-const PARTNER_ORDER = ['/admin/earnings', '/admin/requests', '/admin/live', '/admin/rides', '/admin/drivers', '/admin/cars', '/admin/places'];
+const PARTNER_ORDER = ['/admin/earnings', '/admin/statements', '/admin/requests', '/admin/live', '/admin/rides', '/admin/drivers', '/admin/feedback', '/admin/cars', '/admin/places'];
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const a = useAdmin();
@@ -63,7 +66,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       <div className="admin">
         <nav className="side" aria-label="Admin">
           {screens.map((s) => (
-            <Link key={s.href} href={s.href} className={path === s.href ? 'on' : ''} prefetch>{!a.isOwner && s.partnerLabel ? s.partnerLabel : s.label}</Link>
+            <Link key={s.href} href={s.href} className={path === s.href || (s.href !== '/admin' && path.startsWith(s.href + '/')) ? 'on' : ''} prefetch>{!a.isOwner && s.partnerLabel ? s.partnerLabel : s.label}</Link>
           ))}
           <a className="tiny muted" style={{ marginTop: 10 }} href="/?admin=requests">Classic dashboard ↗</a>
           <p className="side-foot">Powered by <a href="https://umvemnyama.co.za" target="_blank" rel="noopener" className="pw">Umvemnyama Group</a></p>
