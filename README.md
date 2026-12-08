@@ -334,3 +334,49 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
   Mark dealt with (`resolve_sos`). While any alert is open, every admin page shows a flashing banner and rings every 4 seconds.
 - `sw.js` v38: network-first, offline fallback, no classic files; SOS notifications vibrate hard and stay on screen.
 - Live migrations: `sos_alerts` (table, RLS, raise_sos, update_sos_location, resolve_sos, realtime).
+
+## v41 — trip alerts ring like a phone call
+
+- **Driver, app open:** an offered trip rings with a telephone ring (ring-ring, pause) and vibrates until they accept, pass, or the 3 minutes run out. "Silence the ring" stops the sound only. A new open-to-all request rings twice.
+- **Office, any admin screen:** a new ride request rings and shows a dark banner with **Answer** (opens Ride requests) and **Silence**. It stops by itself when a driver takes the trip. An open SOS plays a siren instead (it takes priority).
+- **App closed (push):** trip and office alerts now vibrate in a long ring pattern and stay on screen until tapped. If the driver hasn't answered, the phone is alerted again after 1 and 2 minutes (`ride_offers.reminders`, sent by the 15-second dispatch tick; no repeat WhatsApp/SMS).
+- Browsers can't play a custom sound from a closed app, so the phone uses its notification sound. On Android, give it a ringtone: press and hold an Umdriveni alert → settings → Sound.
+- Phones only play sound after one tap on the page; the ringtone unlocks on the first tap after opening the app.
+
+## v40 — 3-minute offers, driver alerts that actually reach the phone, security hardening
+
+**Trip offers**
+- Each driver now gets **3 minutes** to accept or pass (Admin → Settings → Trip assignment, in minutes). Requests expire after 12 minutes, so about 3 drivers are tried before the trip opens to everyone.
+- The offer screen shows a m:ss countdown and rings every 3 s for the first 30 s, then every 10 s.
+
+**How drivers hear about a trip (WhatsApp not connected yet)**
+1. **App alert (web push)** — works today on **Android Chrome**, even with the app closed. On **iPhone** only after *Share → Add to Home Screen* and opening it from the icon.
+   Drivers must now switch alerts on before they can go online; if the phone blocked them, the app shows how to unblock (lock icon → Permissions → Notifications → Allow). There is a **Send me a test alert** button.
+2. **SMS backup (BulkSMS)** — sent only when no app alert reached the driver. Create an account at bulksms.com, buy credits, make an API token (Settings → API Tokens), then in Supabase → Edge Functions → Secrets add `BULKSMS_TOKEN_ID` and `BULKSMS_TOKEN_SECRET`. Toggle: Admin → Settings → "Send an SMS…".
+3. **WhatsApp** — needs `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID` and an approved Utility template `umdriveni_trip_offer` (see v39).
+- Admin → Settings lists every driver and whether their phone rings; Admin → Requests shows per offer: phones rung, SMS, WhatsApp.
+
+**Security**
+- Riders' and drivers' email addresses are stored **masked** in profiles (th******@gmail.com); the real address stays only in Supabase Auth. Owners can tap **Show** on a rider's page; every look is logged in `admin_audit`.
+- Signed-out visitors can call only a handful of harmless database functions; staff-only functions are blocked for riders/drivers.
+- Riders no longer see driver ids or exact live positions: the map uses `cars_online()` (positions rounded to ~100 m).
+- Car details are visible only to the driver, the office, the area partner and the rider of a trip with that car.
+- Sign-up: rate-limited per IP (5 per hour), bot honeypot, passwords 8–72 characters.
+- Website: Content-Security-Policy (only Supabase, OpenStreetMap services, PayFast and Google Fonts are allowed), no `X-Powered-By`, stricter Permissions-Policy, HSTS, no framing.
+- **To do in Supabase:** Authentication → Settings → turn on *Leaked password protection*.
+
+## v39 — auto-assign trips to the nearest driver (+ WhatsApp)
+- **How it works:** a new request is offered to the **nearest free driver** in that town (online, active, not suspended,
+  contract signed, car big enough, not on a trip, not holding another offer; fresh GPS first). They get a ringing app alert
+  (full-screen offer with a countdown) and a **WhatsApp message**, and must **Accept** in the app or **Pass to another driver**.
+  No answer within `offer_seconds` (default 90) → next nearest. After `dispatch_max_tries` (default 5) or when nobody is free,
+  the request **opens to all drivers** and the office gets an alert. Going offline passes the offer on.
+- **Office:** Ride requests shows "Offered to Kanyiso (1.9 km) · 54 s left · WhatsApp sent", who passed / didn't answer, and
+  buttons **Next driver** / **Open to all**, plus Assign as before. Rates & settings → **Trip assignment**: auto / all drivers,
+  seconds to accept, drivers to try, WhatsApp on/off and whether WhatsApp is working.
+- **WhatsApp** goes through the Meta WhatsApp Cloud API from the `notify` function (v8). Add these Supabase secrets:
+  `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, optionally `WHATSAPP_OFFER_TEMPLATE` (default `umdriveni_trip_offer`) and
+  `WHATSAPP_TEMPLATE_LANG` (default `en`). The template is a **Utility** template with 6 variables:
+  > Hi {{1}}, you have a new Umdriveni trip: {{2}} to {{3}}, {{4}}, {{5}} from you. Open the Umdriveni driver app now to
+  > accept it or pass it to another driver. It moves to the next driver in {{6}} seconds. https://www.umdriveni.app/driver
+  Until then offers go out as app alerts only (`ride_offers.whatsapp_status = 'not_set_up'`).

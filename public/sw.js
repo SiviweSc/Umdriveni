@@ -1,6 +1,6 @@
 // Umdriveni service worker: keeps the app opening fast on a poor signal, and shows ride
 // notifications (new requests, driver on the way, messages, SOS alerts) even when the app is closed.
-const CACHE = 'umdriveni-v38';
+const CACHE = 'umdriveni-v41';
 const SHELL = ['/', '/ride', '/driver', '/manifest.json', '/icons/icon-192.png', '/images/hero-mobile.jpg', '/favicon.svg'];
 
 self.addEventListener('install', (e) => {
@@ -30,13 +30,17 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Umdriveni', body: e.data && e.data.text() }; }
-  const urgent = d.tag === 'new-ride' || String(d.tag || '').startsWith('sos-');
+  const tag = String(d.tag || '');
+  const urgent = tag === 'new-ride' || tag.startsWith('sos-') || tag.startsWith('admin-');
+  // a trip rings like a phone call: long buzz-buzz, pause, buzz-buzz… (the phone plays its notification sound with it)
+  const RING = [800, 300, 800, 1200, 800, 300, 800, 1200, 800, 300, 800];
   e.waitUntil(self.registration.showNotification(d.title || 'Umdriveni', {
     body: d.body || '',
     tag: d.tag || 'umdriveni',
     renotify: true,
     requireInteraction: urgent,
-    vibrate: String(d.tag || '').startsWith('sos-') ? [500, 200, 500, 200, 500, 200, 800] : [200, 100, 200, 100, 300],
+    vibrate: tag.startsWith('sos-') ? [500, 200, 500, 200, 500, 200, 800, 300, 800, 300, 800] : urgent ? RING : [200, 100, 200, 100, 300],
+    silent: false,
     icon: '/icons/icon-192.png',
     badge: '/icons/icon-192.png',
     data: { url: d.url || '/' },

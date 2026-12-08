@@ -23,6 +23,7 @@ export default function SettingsPage() {
     <>
       <h2>Rates &amp; settings</h2>
       <FaresForm settings={a.settings} />
+      <DispatchPanel settings={a.settings} />
       <HelpHoursPanel settings={a.settings} />
       <Areas />
       <Partners />
@@ -254,6 +255,72 @@ function HelpHoursPanel({ settings }: { settings: Settings }) {
         <div><label htmlFor="hn">Note shown in the apps <span className="muted">(optional)</span></label><input id="hn" className="input" name="note" maxLength={160} defaultValue={settings.help_note ?? ''} placeholder="e.g. Closed on Christmas Day" /></div>
         <div><button className="btn">Save hours</button></div>
       </form>
+    </div>
+  );
+}
+
+/** Auto-assign: each request goes to the nearest free driver, one at a time, with an app alert and a WhatsApp message. */
+function DispatchPanel({ settings }: { settings: Settings }) {
+  const a = useAdmin();
+  const toast = useToast();
+  const [mode, setMode] = useState(settings.dispatch_mode ?? 'auto');
+  const [wa, setWa] = useState<{ status: string | null; error: string | null; at: string } | null>(null);
+  useEffect(() => {
+    supabase().from('ride_offers').select('whatsapp_status,whatsapp_error,offered_at').not('whatsapp_status', 'is', null).order('offered_at', { ascending: false }).limit(1)
+      .then(({ data }) => { const x = (data as { whatsapp_status: string; whatsapp_error: string | null; offered_at: string }[] | null)?.[0]; if (x) setWa({ status: x.whatsapp_status, error: x.whatsapp_error, at: x.offered_at }); });
+  }, []);
+  // which drivers' phones will ring for a trip offer
+  const [phones, setPhones] = useState<{ id: string; name: string; phones: number; real: boolean }[] | null>(null);
+  useEffect(() => {
+    (async () => {
+      const sb = supabase();
+      const [{ data: ap }, { data: ds }] = await Promise.all([
+        sb.rpc('driver_alert_phones'),
+        sb.from('profiles').select('id,full_name,phone,is_test').eq('role', 'driver').eq('is_active', true),
+      ]);
+      const n = new Map(((ap as { driver_id: string; phones: number }[] | null) ?? []).map((x) => [x.driver_id, x.phones]));
+      setPhones(((ds as { id: string; full_name: string; phone: string | null; is_test: boolean }[] | null) ?? [])
+        .map((d) => ({ id: d.id, name: d.full_name + (d.is_test ? ' (test)' : ''), phones: n.get(d.id) ?? 0, real: /^0[6-8]\d{8}$|^\+?27[6-8]\d{8}$/.test(String(d.phone ?? '').replace(/\s/g, '')) && !/0000/.test(String(d.phone)) }))
+        .sort((a, b) => a.phones - b.phones));
+    })();
+  }, []);
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    const secs = Math.round(Number(f.mins) * 60), tries = Math.round(Number(f.tries));
+    if (!(secs >= 30 && secs <= 600)) return toast('Time to accept must be between half a minute and 10 minutes', true);
+    if (!(tries >= 1 && tries <= 20)) return toast('Drivers to try must be 1 to 20', true);
+    const { error } = await supabase().from('settings').update({ dispatch_mode: mode, offer_seconds: secs, dispatch_max_tries: tries, whatsapp_offers: f.wa === 'on', sms_offers: f.sms === 'on' }).eq('id', 1);
+    if (error) return toast(errorText(error), true);
+    toast('Trip assignment saved'); a.refresh();
+  }
+  return (
+    <div className="panel"><h3>Trip assignment</h3>
+      <p className="small muted" style={{ margin: '-6px 0 12px' }}>With <b>Auto-assign</b>, each new request goes to the <b>nearest free driver</b> in that town (online, car big enough, not on a trip). Their phone rings with an app alert (plus an SMS backup if their phone has no app alerts, and WhatsApp once it is connected), and they must accept in the app or pass it on. If they pass or don&apos;t answer in time, it goes to the next nearest driver. After the drivers below, or if nobody is free, it opens to all drivers and you get an alert.</p>
+      <form className="stack" onSubmit={save}>
+        <div className="seg2" style={{ maxWidth: 420 }}>
+          <button type="button" className={mode === 'auto' ? 'on' : ''} onClick={() => setMode('auto')}>Auto-assign nearest driver</button>
+          <button type="button" className={mode === 'manual' ? 'on' : ''} onClick={() => setMode('manual')}>All drivers see every request</button>
+        </div>
+        <div className="row wrap" style={{ gap: 10 }}>
+          <div><label htmlFor="os">Time to accept (minutes)</label><input id="os" className="input" type="number" name="mins" min={0.5} max={10} step={0.5} defaultValue={(settings.offer_seconds ?? 180) / 60} style={{ width: 140 }} /></div>
+          <div><label htmlFor="mt">Drivers to try before opening to all</label><input id="mt" className="input" type="number" name="tries" min={1} max={20} defaultValue={settings.dispatch_max_tries ?? 5} style={{ width: 140 }} /></div>
+        </div>
+        <label className="agree"><input type="checkbox" name="wa" defaultChecked={settings.whatsapp_offers ?? true} /> <span>Also send the driver a WhatsApp message with the trip</span></label>
+        <p className="tiny muted" style={{ margin: 0 }}>WhatsApp status: {!wa ? 'no trip offered yet.' : wa.status === 'sent' ? `working (last message ${new Date(wa.at).toLocaleString('en-ZA')}).`
+          : wa.status === 'not_set_up' ? 'not connected yet. Drivers still get the app alert. Add the WhatsApp Cloud API secrets in Supabase to switch it on (see the README).'
+          : wa.status === 'failed' ? `last message failed: ${wa.error ?? 'unknown error'}.` : `last: ${wa.status}.`}</p>
+        <label className="agree"><input type="checkbox" name="sms" defaultChecked={settings.sms_offers ?? true} /> <span>Send an SMS when the driver&apos;s phone has no app alerts on (backup)</span></label>
+        <p className="tiny muted" style={{ margin: 0 }}>SMS uses BulkSMS. It stays off until the BulkSMS secrets are added in Supabase (see the README); each SMS costs about 25c to 35c.</p>
+        <div><button className="btn">Save</button></div>
+      </form>
+      <h4 style={{ margin: '18px 0 6px' }}>🔔 Driver phones that ring for trips</h4>
+      {!phones ? <p className="small muted">Loading…</p> : <div className="stack" style={{ gap: 4 }}>
+        {phones.map((d) => <div key={d.id} className="kv"><span>{d.name}</span><b>
+          {d.phones > 0 ? <span className="pill green">App alerts on · {d.phones} phone{d.phones > 1 ? 's' : ''}</span> : <span className="pill amber">No app alerts: ask them to tap Allow</span>}
+          {!d.real && <span className="pill" style={{ marginLeft: 6 }}>no valid cellphone</span>}</b></div>)}
+        <p className="tiny muted">Drivers switch alerts on in the driver app (they now must, before going online). On iPhone they first add Umdriveni to the Home Screen.</p>
+      </div>}
     </div>
   );
 }

@@ -240,7 +240,8 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     const load = async () => {
       const h = mapRef.current;
       if (ride && ride.status !== 'requested') { h?.cars.clearLayers(); return; }
-      const { data } = await sb.from('driver_status').select('lat,lng,online').eq('online', true);
+      // cars_online(): positions rounded to ~100 m, no driver ids (drivers can't be tracked)
+      const { data } = await sb.rpc('cars_online');
       const list = (data as { lat: number | null; lng: number | null }[]) ?? [];
       setCarsOnline(list.length);
       if (!h) return;

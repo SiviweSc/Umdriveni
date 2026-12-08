@@ -66,6 +66,11 @@ export interface Settings {
   help_open?: string;
   help_close?: string;
   help_days?: number[];
+  dispatch_mode?: 'auto' | 'manual';
+  offer_seconds?: number;
+  dispatch_max_tries?: number;
+  whatsapp_offers?: boolean;
+  sms_offers?: boolean;
   help_note?: string | null;
 }
 
@@ -123,6 +128,10 @@ export interface Ride {
   paid_at?: string | null;
   cancelled_at?: string | null;
   accepted_at?: string | null;
+  /** 'auto' = being offered to one driver at a time; 'open' = any driver can accept */
+  dispatch_status?: 'auto' | 'open' | null;
+  offer_driver_id?: string | null;
+  offer_expires_at?: string | null;
 }
 
 export interface DriverStatus {

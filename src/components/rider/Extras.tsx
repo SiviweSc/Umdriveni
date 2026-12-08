@@ -2,7 +2,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { callFn, uploadPhoto } from '@/lib/api';
-import { signOutEverywhere } from '@/lib/session';
+import { myEmail, signOutEverywhere } from '@/lib/session';
 import { distKm } from '@/lib/util';
 import type { Profile, Promo } from '@/lib/database.types';
 import { Avatar, remember, stored } from '@/components/home/Account';
@@ -130,6 +130,8 @@ export function ProfileSheet({ profile, onClose, onSaved }: { profile: Profile; 
   const [name, setName] = useState(profile.full_name), [phone, setPhone] = useState(profile.phone ?? '');
   const [pw, setPw] = useState(''), [pw2, setPw2] = useState('');
   const [photo, setPhoto] = useState(profile.avatar_url), [busy, setBusy] = useState(false), [del, setDel] = useState(false);
+  const [email, setEmail] = useState('');
+  useEffect(() => { myEmail().then(setEmail); }, []);
   const pick = async (f?: File | null) => {
     if (!f) return;
     setBusy(true);
@@ -161,14 +163,14 @@ export function ProfileSheet({ profile, onClose, onSaved }: { profile: Profile; 
     <Sheet title="My profile" onClose={onClose}>
       <div className="row" style={{ margin: '12px 0 14px' }}>
         {busy ? <div className="avatar"><span className="spin" /></div> : <Avatar url={photo} name={name} />}
-        <div className="grow"><b>{profile.full_name}</b><div className="small muted">{profile.email}</div>
+        <div className="grow"><b>{profile.full_name}</b><div className="small muted">{email}</div>
           <label className="link small" style={{ cursor: 'pointer' }}>Change photo<input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} /></label></div>
       </div>
       <div className="field"><label htmlFor="pfn">Full name</label><input id="pfn" className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></div>
       <div className="field"><label htmlFor="pfp">Cellphone number</label><input id="pfp" className="input" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} autoComplete="tel" /></div>
-      <div className="field"><label>Email</label><input className="input" value={profile.email} disabled /><div className="tiny muted" style={{ marginTop: 4 }}>To change your email, contact the Umdriveni office.</div></div>
+      <div className="field"><label>Email</label><input className="input" value={email} disabled /><div className="tiny muted" style={{ marginTop: 4 }}>To change your email, contact the Umdriveni office.</div></div>
       <details className="pwbox"><summary>Change password</summary>
-        <input type="email" value={profile.email} autoComplete="username" readOnly hidden />
+        <input type="email" value={email} autoComplete="username" readOnly hidden />
         <div className="field" style={{ marginTop: 10 }}><label htmlFor="pw1">New password</label><input id="pw1" className="input" type="password" value={pw} onChange={(e) => setPw(e.target.value)} minLength={8} autoComplete="new-password" placeholder="At least 8 characters" /></div>
         <div className="field"><label htmlFor="pw2">Type it again</label><input id="pw2" className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} minLength={8} autoComplete="new-password" /></div>
       </details>

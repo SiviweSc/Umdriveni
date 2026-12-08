@@ -1,5 +1,6 @@
 'use client';
-import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { unlockAudio } from '@/lib/ringtone';
+import { useEffect, createContext, useCallback, useContext, useState, type ReactNode } from 'react';
 
 type Toast = { id: number; text: string; bad: boolean };
 const Ctx = createContext<(text: string, bad?: boolean) => void>(() => {});
@@ -7,6 +8,7 @@ const Ctx = createContext<(text: string, bad?: boolean) => void>(() => {});
 /** Small messages at the bottom of the screen, like the classic app's toast(). */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [list, setList] = useState<Toast[]>([]);
+  useEffect(() => { unlockAudio(); }, []); // phones only play the trip ringtone after one tap
   const show = useCallback((text: string, bad = false) => {
     const id = Date.now() + Math.random();
     setList((l) => [...l.slice(-2), { id, text, bad }]);

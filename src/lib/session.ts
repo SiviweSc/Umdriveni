@@ -93,3 +93,9 @@ export async function keepAwake(on: boolean) {
     if (!on && lock) { await lock.release(); lock = null; }
   } catch { lock = null; }
 }
+
+/** The signed-in person's own (real) email, from Supabase Auth. profiles.email is masked for riders and drivers. */
+export async function myEmail(): Promise<string> {
+  const { data } = await supabase().auth.getUser();
+  return data.user?.email ?? '';
+}

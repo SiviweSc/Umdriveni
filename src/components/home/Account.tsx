@@ -88,7 +88,8 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
         if (!f.date_of_birth || ageFrom(f.date_of_birth) < 18) throw new Error('You must be 18 or older to use Umdriveni.');
         if ((f.phone ?? '').replace(/\D/g, '').length < 9) throw new Error('Enter a valid cellphone number.');
         const full_name = `${first} ${last}`.replace(/\s+/g, ' ');
-        await callFn('register', { email, password, full_name, phone: f.phone!.trim(), date_of_birth: f.date_of_birth,
+        if (password.length < 8) throw new Error('Choose a password of at least 8 characters.');
+        await callFn('register', { email, password, full_name, phone: f.phone!.trim(), date_of_birth: f.date_of_birth, website: f.website ?? '',
           ...(who === 'partner' ? { invite_code: (f.invite_code ?? '').trim() } : { ref_code: cleanCode(f.ref_code) }) });
         forget(REF_KEY);
         const { error } = await sb.auth.signInWithPassword({ email, password });
@@ -108,6 +109,7 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
       <p className="muted" style={{ margin: '0 0 20px', fontWeight: 600 }}>{sub}</p>
       {who === 'rider' && <div className="tabs"><button className={mode === 'signin' ? 'on' : ''} onClick={() => { setMode('signin'); setMsg(null); }}>Sign in</button><button className={reg ? 'on' : ''} onClick={() => { setMode('register'); setMsg(null); }}>Register</button></div>}
       <form onSubmit={submit} autoComplete="on" key={mode}>
+        <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hp" aria-hidden="true" />
         {reg && <>
           <div className="grid2 tight"><div className="field"><label htmlFor="fn">Name</label><input id="fn" className="input" name="first_name" required autoComplete="given-name" /></div>
             <div className="field"><label htmlFor="ln">Surname</label><input id="ln" className="input" name="last_name" required autoComplete="family-name" /></div></div>
@@ -120,7 +122,7 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
           <input id="rc" className="input" name="ref_code" maxLength={20} autoComplete="off" style={{ textTransform: 'uppercase', letterSpacing: '.08em' }} defaultValue={ref} placeholder="e.g. THANDOK7QX" />
           {ref && <div className="tiny" style={{ marginTop: 4, color: 'var(--green)', fontWeight: 700 }}>🎁 You were invited by a friend. They get a discount when you join.</div>}</div>}
         {who === 'partner' && <div className="field"><label htmlFor="ic">Invite code</label><input id="ic" className="input" name="invite_code" required maxLength={12} autoComplete="off" style={{ textTransform: 'uppercase', letterSpacing: '.12em' }} defaultValue={params.get('code') ?? ''} placeholder="6 letters / numbers" /></div>}
-        <div className="field"><label htmlFor="pw">Password</label><input id="pw" className="input" name="password" type="password" required minLength={6} autoComplete={reg ? 'new-password' : 'current-password'} /></div>
+        <div className="field"><label htmlFor="pw">Password</label><input id="pw" className="input" name="password" type="password" required minLength={reg ? 8 : 6} maxLength={72} autoComplete={reg ? 'new-password' : 'current-password'} placeholder={reg ? 'At least 8 characters' : undefined} /></div>
         {msg && <div className={`notice ${msg.k}`} style={{ marginBottom: 14 }} role="alert">{msg.t}</div>}
         {reg && <p className="tiny muted" style={{ margin: '0 2px 12px' }}>By creating an account you agree to the <a href="/terms.html" target="_blank">Terms</a> and <a href="/privacy.html" target="_blank">Privacy notice</a>.</p>}
         <button className="btn block" type="submit" disabled={busy}>{busy ? 'Please wait…' : who === 'partner' ? 'Create partner profile' : reg ? 'Create account' : 'Sign in'}</button>
@@ -139,7 +141,7 @@ export function NewPassword({ onDone }: { onDone: () => void }) {
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const pw = String(new FormData(e.currentTarget).get('pw'));
-    if (pw.length < 6) return toast('Use at least 6 characters', true);
+    if (pw.length < 8) return toast('Use at least 8 characters', true);
     setBusy(true);
     const { error } = await supabase().auth.updateUser({ password: pw });
     setBusy(false);
@@ -148,7 +150,7 @@ export function NewPassword({ onDone }: { onDone: () => void }) {
   }
   return (
     <div className="auth"><form className="auth-card stack" onSubmit={submit}><Mark /><h2>Set a new password</h2>
-      <input className="input" type="password" name="pw" minLength={6} required placeholder="New password" autoComplete="new-password" />
+      <input className="input" type="password" name="pw" minLength={8} maxLength={72} required placeholder="New password (8+ characters)" autoComplete="new-password" />
       <button className="btn block" disabled={busy}>Save password</button></form></div>
   );
 }

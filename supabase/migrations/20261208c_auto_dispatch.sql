@@ -1,0 +1,6 @@
+-- Applied live as two migrations: auto_dispatch_a and auto_dispatch_b (see the Supabase migration history for the full SQL).
+-- a: settings.dispatch_mode / offer_seconds / dispatch_max_tries / whatsapp_offers; rides.dispatch_status / offer_driver_id /
+--    offer_expires_at; table ride_offers (+RLS, realtime); private.km, private.notify_event, private.dispatch_next.
+-- b: triggers rides_dispatch_mode (before insert), rides_dispatch_start (after insert), rides_close_offers (after status change);
+--    accept_ride (only the offered driver while dispatch_status = 'auto'), pass_ride, redispatch_ride (office),
+--    set_driver_status (going offline passes the offer), private.dispatch_tick + cron 'umdriveni-dispatch' every 15 seconds.

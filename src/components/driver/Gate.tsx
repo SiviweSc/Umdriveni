@@ -1,7 +1,7 @@
 'use client';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
-import { canSaveLogin, dismissLoginPrompt, loginPromptDismissed, loginSaved, saveLogin, signOutEverywhere } from '@/lib/session';
+import { canSaveLogin, dismissLoginPrompt, loginPromptDismissed, loginSaved, myEmail, saveLogin, signOutEverywhere } from '@/lib/session';
 import { Mark } from '@/components/Mark';
 import type { Profile } from '@/lib/database.types';
 import { CONTRACT_VERSION } from '@/lib/contract';
@@ -64,6 +64,8 @@ export function SetPassword({ profile, onDone }: { profile: Profile; onDone: () 
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
   const [saveAsk, setSaveAsk] = useState<string | null>(null);
+  const [realEmail, setRealEmail] = useState('');
+  useEffect(() => { myEmail().then(setRealEmail); }, []);
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const f = new FormData(e.currentTarget);
@@ -78,14 +80,14 @@ export function SetPassword({ profile, onDone }: { profile: Profile; onDone: () 
     setBusy(false);
     if (canSaveLogin() && !loginPromptDismissed()) setSaveAsk(pw); else onDone();
   }
-  if (saveAsk) return <SaveLoginAsk email={profile.email} password={saveAsk} name={profile.full_name} onDone={onDone} />;
+  if (saveAsk) return <SaveLoginAsk email={realEmail} password={saveAsk} name={profile.full_name} onDone={onDone} />;
   return (
     <Card onSubmit={submit}>
       <Mark />
       <div style={{ marginTop: 14 }}><span className="pill green">Step 1 of 3</span></div>
       <h2 style={{ marginTop: 10 }}>Set your own password</h2>
       <p className="muted" style={{ margin: '0 0 18px', fontWeight: 600 }}>Welcome to Umdriveni, {profile.full_name.split(' ')[0] || 'driver'}! Replace the temporary password from the office with one only you know.</p>
-      <input type="email" name="email" value={profile.email} autoComplete="username" readOnly hidden />
+      <input type="email" name="email" value={realEmail} autoComplete="username" readOnly hidden />
       <div className="field"><label htmlFor="np1">New password</label><input id="np1" className="input" type="password" name="pw" minLength={8} required autoComplete="new-password" placeholder="At least 8 characters" /></div>
       <div className="field"><label htmlFor="np2">Type it again</label><input id="np2" className="input" type="password" name="pw2" minLength={8} required autoComplete="new-password" /></div>
       {msg && <div className="notice err" style={{ marginBottom: 14 }} role="alert">{msg}</div>}

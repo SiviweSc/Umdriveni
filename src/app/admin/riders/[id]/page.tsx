@@ -9,6 +9,7 @@ import { initials, waLink } from '@/lib/util';
 import type { Profile, Referral, Ride } from '@/lib/database.types';
 import { FLAG_LABEL, FeedbackItem, RatingBars, avg } from '@/components/Feedback';
 import { useToast } from '@/components/Toast';
+import { MaskedEmail } from '@/components/MaskedEmail';
 import { ErrorNote, Loading, STATUS_PILL, Stat } from '@/components/ui';
 
 /** Everything about one rider: contact, how drivers rate them, flags and comments, invites and discounts, and their trips. */
@@ -78,7 +79,6 @@ export default function RiderProfilePage() {
           <div className="row wrap" style={{ gap: 6 }}>
             {r0.phone && <a className="btn sm ghost" href={`tel:${r0.phone}`}>Call {r0.phone}</a>}
             {r0.phone && <a className="btn sm wa" target="_blank" rel="noopener" href={waLink(r0.phone, `Hi ${r0.full_name.split(' ')[0]}, this is the Umdriveni office.`)}>WhatsApp</a>}
-            {r0.email && <a className="btn sm ghost" href={`mailto:${r0.email}`}>Email</a>}
           </div>
         </div>
       </div>
@@ -116,7 +116,7 @@ export default function RiderProfilePage() {
                 <span className={`pill ${x.status === 'available' ? 'green' : x.status === 'void' ? 'amber' : ''}`}>{x.status === 'available' ? 'Ready' : x.status === 'used' ? 'Used' : 'Not counted'}</span></div>))}</div>}
           </div>
           <div className="panel"><h3>Account</h3>
-            <div className="kv"><span>Email</span><b>{r0.email}</b></div>
+            <div className="kv"><span>Email</span><b><MaskedEmail userId={r0.id} masked={r0.email} canReveal={a.isOwner} withMailto /></b></div>
             {r0.date_of_birth && <div className="kv"><span>Date of birth</span><b>{r0.date_of_birth}</b></div>}
             <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
               {r0.id !== a.profile?.id && <button className="btn sm ghost" onClick={suspend}>{r0.is_active ? 'Suspend rider' : 'Reactivate rider'}</button>}

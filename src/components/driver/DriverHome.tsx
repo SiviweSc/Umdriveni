@@ -1,9 +1,10 @@
 'use client';
+import { ringTimes } from '@/lib/ringtone';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
 import { errorText, supabase } from '@/lib/supabase';
 import { beep } from '@/lib/api';
-import { enableNotifications, isIOS, keepAwake, memory, notificationsOn, pushSupported, refreshPush, signOutEverywhere } from '@/lib/session';
+import { isIOS, keepAwake, memory, notificationsOn, pushSupported, refreshPush, signOutEverywhere } from '@/lib/session';
 import { cashKept, money, money2, when } from '@/lib/money';
 import { distKm, sizeText } from '@/lib/util';
 import type { DriverProfile, Region, Vehicle } from '@/lib/database.types';
@@ -12,6 +13,8 @@ import { LeafletMap, carIcon, pinIcon, type LeafletNS } from '@/components/Leafl
 import { useToast } from '@/components/Toast';
 import { CarStep, ProfileStep } from './Setup';
 import { BadgeLine, RateRider, TripView, type Badge, type Party, type TripRide } from './Trip';
+import { OfferSheet } from './Offer';
+import { AlertsSheet, TestAlertButton, alertState } from './Alerts';
 import { SignedContract } from '@/components/Contract';
 import { DriverStatements } from './Statements';
 import { CaseSheet, ChatSheet, HelpSheet, daysLeft, useTripChat, type DriverCase } from './Support';
@@ -29,6 +32,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   const [gpsError, setGpsError] = useState(false);
   const [trip, setTrip] = useState<TripRide | null>(null);
   const [sosOpen, setSosOpen] = useState(false);
+  const [alertsAsk, setAlertsAsk] = useState(false);
   const [party, setParty] = useState<Party | null>(null);
   const [open, setOpen] = useState<TripRide[]>([]);
   const [badges, setBadges] = useState<Record<string, Badge>>({});
@@ -92,9 +96,10 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   const loadOpen = useCallback(async () => {
     const since = new Date(Date.now() - 15 * 60000).toISOString(); // older requests were most likely abandoned
     const { data } = await sb.from('rides').select('*').eq('status', 'requested').gte('requested_at', since).order('requested_at').returns<TripRide[]>();
-    const list = data ?? [];
-    const fresh = list.filter((r) => !openIds.current.has(r.id));
-    if (onlineRef.current && loadedOnce.current && fresh.length) { navigator.vibrate?.([200, 100, 200]); beep(); } // a new request
+    // auto-dispatch: a request being offered to another driver isn't shown; one offered to me pops up (OfferSheet)
+    const list = (data ?? []).filter((r) => r.dispatch_status !== 'auto' || r.offer_driver_id === profile.id);
+    const fresh = list.filter((r) => !openIds.current.has(r.id) && r.offer_driver_id !== profile.id);
+    if (onlineRef.current && loadedOnce.current && fresh.length) ringTimes('trip', 2); // a new request: ring ring
     loadedOnce.current = true;
     openIds.current = new Set(list.map((r) => r.id));
     setOpen(list);
@@ -207,9 +212,11 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     } else if (online) open.forEach((r) => h.L.marker([r.pickup_lat, r.pickup_lng], { icon: pinIcon(h.L, 'a') }).addTo(h.layer).bindTooltip(money(r.est_fare)));
   }, [trip, open, online]);
 
-  async function toggle() {
+  async function toggle(skipAlerts = false) {
     const goingOnline = !online;
-    if (goingOnline && !notificationsOn() && pushSupported() && Notification.permission === 'default') { const m = await enableNotifications(); setNotif(!m); }
+    // trips are offered to one driver at a time with 3 minutes to answer: alerts must be on to go online
+    if (goingOnline && !skipAlerts && alertState() !== 'on') { setAlertsAsk(true); return; }
+    setAlertsAsk(false); setNotif(notificationsOn() || !pushSupported() && !isIOS());
     setOnline(goingOnline);
     const p = meRef.current;
     const { error } = await sb.rpc('set_driver_status', { p_online: goingOnline, p_lat: p?.lat ?? null, p_lng: p?.lng ?? null });
@@ -224,7 +231,15 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     if (error) { toast(errorText(error), true); return loadOpen(); }
     toast('Ride accepted: head to the pickup'); await loadTrip(); sendLocation(true);
   }
-  async function turnOnNotifications() { const m = await enableNotifications(); if (m) toast(m, true); else { toast('Notifications on'); setNotif(true); } }
+  async function pass(id: string, reason: string) {
+    const { error } = await sb.rpc('pass_ride', { p_ride_id: id, p_reason: reason || null });
+    if (error) toast(errorText(error), true); else toast('Passed to the next driver');
+    loadOpen();
+  }
+
+  // ---------- a trip offered to me alone (auto-dispatch)
+  const offered = !trip && online ? open.find((r) => r.dispatch_status === 'auto' && r.offer_driver_id === profile.id && (!r.offer_expires_at || +new Date(r.offer_expires_at) > Date.now() - 2000)) : undefined;
+  const openToAll = open.filter((r) => r.dispatch_status !== 'auto');
 
   // ---------- what the sheet shows
   const first = profile.full_name.split(' ')[0] || 'driver';
@@ -241,7 +256,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       <>
         <div className="row between"><h2>Hi {first}</h2><span className="plate">{vehicle.plate}</span></div>
         <p className="muted small">{vehicle.color} {vehicle.make} {vehicle.model} · {sizeText(vehicle)} · <button className="link small" onClick={() => setEditCar(true)}>Edit car</button></p>
-        {!notif && <div className="notify-card" style={{ marginTop: 10 }}><span className="ic">🔔</span><div className="grow"><b>Turn on notifications</b><div className="small">Get an alert for every new ride request, even when the app is closed.</div></div><button className="btn sm" onClick={turnOnNotifications}>Allow</button></div>}
+        {!notif ? <div className="notify-card" style={{ marginTop: 10 }}><span className="ic">🔔</span><div className="grow"><b>Turn on trip alerts</b><div className="small">Trips go to the nearest driver first, with 3 minutes to accept. You need alerts to go online.</div></div><button className="btn sm" onClick={() => setAlertsAsk(true)}>Turn on</button></div>
+          : <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'center' }}><span className="pill green">🔔 Trip alerts on</span><TestAlertButton /></div>}
         {gpsError && <div className="notice err" style={{ marginTop: 10 }}>Turn on your phone&apos;s location so riders can find you.</div>}
         {openCases.map((c) => (
           <button key={c.id} className={`case-banner ${c.suspended ? 'sus' : ''}`} onClick={() => setCaseOpen(c.id)}>
@@ -250,7 +266,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
         ))}
         {profile.suspended && !online
           ? <button className="big-toggle off" style={{ marginTop: 12, opacity: 0.55 }} onClick={() => openCases[0] ? setCaseOpen(openCases[0].id) : setShowHelp(true)}>Suspended: can&apos;t go online</button>
-          : <button className={`big-toggle ${online ? 'on' : 'off'}`} style={{ marginTop: 12 }} onClick={toggle}>{online ? 'Go offline' : 'Go online'}</button>}
+          : <button className={`big-toggle ${online ? 'on' : 'off'}`} style={{ marginTop: 12 }} onClick={() => toggle()}>{online ? 'Go offline' : 'Go online'}</button>}
         {online && <p className="tiny muted" style={{ marginTop: 6, textAlign: 'center' }}>You stay online if you close the app. Your screen stays on while it&apos;s open.</p>}
         <div className="grid2" style={{ marginTop: 14 }}>
           <div className="stat"><div className="tiny muted">Today ({earn?.todayTrips ?? 0} trips)</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.today)}</div></div>
@@ -264,10 +280,10 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
           <button className="btn sm ghost" onClick={() => setShowContract(true)}>{profile.contract_version ? 'My signed contract' : 'Read the driver contract'}</button>
         </div>
         {!profile.contract_version && onSignContract && <div className="notice" style={{ marginTop: 10 }}><b>Please sign your driver contract.</b> It only takes a minute. <button className="link small" onClick={onSignContract}>Sign now</button></div>}
-        <h3 style={{ marginTop: 20, fontSize: 18 }}>{online ? `Ride requests (${open.length})` : 'You are offline'}</h3>
+        <h3 style={{ marginTop: 20, fontSize: 18 }}>{online ? `Ride requests (${openToAll.length})` : 'You are offline'}</h3>
         <div className="stack" style={{ marginTop: 10 }}>
           {!online ? <p className="muted small">Go online to start receiving ride requests{area ? ` in ${area.name}` : ''}.</p>
-            : open.length ? open.map((r) => {
+            : openToAll.length ? openToAll.map((r) => {
               const b = badges[r.id];
               return (
                 <div key={r.id} className="req">
@@ -280,7 +296,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
                   <button className="btn sun block" style={{ marginTop: 10 }} disabled={accepting === r.id} onClick={() => accept(r.id)}>{accepting === r.id ? 'Accepting…' : 'Accept'}</button>
                 </div>
               );
-            }) : <p className="muted small">Waiting for requests… keep this page open.</p>}
+            }) : <p className="muted small">Waiting for requests… keep this page open. New trips are offered to the nearest driver first, with a sound and a WhatsApp message.</p>}
         </div>
       </>
     );
@@ -297,6 +313,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></svg></button>
       </div>
       <SosButton rideId={trip?.id} who="driver" name={profile.full_name} phone={profile.phone} />
+      {alertsAsk && <AlertsSheet onReady={() => toggle(true)} onSkip={() => toggle(true)} onClose={() => setAlertsAsk(false)} />}
+      {offered && <OfferSheet key={`${offered.id}-${offered.offer_expires_at}`} ride={offered} me={me} busy={accepting === offered.id} onAccept={() => accept(offered.id)} onPass={(why) => pass(offered.id, why)} />}
       <div className="mapwrap">
         <LeafletMap className="map" zoomControl={false} center={area ? [area.center_lat, area.center_lng] : [-30.5243, 27.3669]} zoom={14}
           onReady={(map, L) => {
