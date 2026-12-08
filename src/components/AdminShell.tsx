@@ -1,13 +1,15 @@
 'use client';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { beep } from '@/lib/api';
 import { useAdmin } from '@/lib/admin-context';
 import { errorText, supabase } from '@/lib/supabase';
 import { Mark } from './Mark';
 
 // The office (owner) sees every screen; an area partner sees the screens marked partner, for their area only.
 const SCREENS: { href: string; label: string; partnerLabel?: string; partner?: boolean }[] = [
+  { href: '/admin/sos', label: 'SOS alerts', partner: true },
   { href: '/admin/requests', label: 'Ride requests', partner: true },
   { href: '/admin', label: 'Overview' },
   { href: '/admin/earnings', label: 'Partner earnings', partnerLabel: 'My earnings', partner: true },
@@ -16,6 +18,7 @@ const SCREENS: { href: string; label: string; partnerLabel?: string; partner?: b
   { href: '/admin/rides', label: 'Rides', partner: true },
   { href: '/admin/drivers', label: 'Drivers', partner: true },
   { href: '/admin/feedback', label: 'Ratings & feedback', partner: true },
+  { href: '/admin/compliance', label: 'Driver compliance' },
   { href: '/admin/cars', label: 'Cars', partner: true },
   { href: '/admin/places', label: 'Places', partner: true },
   { href: '/admin/riders', label: 'Riders' },
@@ -25,11 +28,33 @@ const SCREENS: { href: string; label: string; partnerLabel?: string; partner?: b
   { href: '/admin/posters', label: 'Zi Kipani posters' },
   { href: '/admin/settings', label: 'Rates & settings' },
 ];
-const PARTNER_ORDER = ['/admin/earnings', '/admin/statements', '/admin/requests', '/admin/live', '/admin/rides', '/admin/drivers', '/admin/feedback', '/admin/cars', '/admin/places'];
+const PARTNER_ORDER = ['/admin/sos', '/admin/earnings', '/admin/statements', '/admin/requests', '/admin/live', '/admin/rides', '/admin/drivers', '/admin/feedback', '/admin/cars', '/admin/places'];
+
+/** Open SOS alerts, live. Rings every 4 seconds while any is open, on every admin page. */
+function useOpenSos(enabled: boolean) {
+  const [open, setOpen] = useState(0);
+  useEffect(() => {
+    if (!enabled) return;
+    const sb = supabase();
+    const load = () => sb.from('sos_alerts').select('id', { count: 'exact', head: true }).is('resolved_at', null).eq('is_test', false).then(({ count }) => setOpen(count ?? 0));
+    load();
+    const ch = sb.channel('sos-admin').on('postgres_changes', { event: '*', schema: 'public', table: 'sos_alerts' }, load).subscribe();
+    const iv = setInterval(load, 30000);
+    return () => { sb.removeChannel(ch); clearInterval(iv); };
+  }, [enabled]);
+  useEffect(() => {
+    if (!open) return;
+    const ring = () => { beep(); setTimeout(beep, 300); navigator.vibrate?.([300, 100, 300]); };
+    ring(); const iv = setInterval(ring, 4000);
+    return () => clearInterval(iv);
+  }, [open]);
+  return open;
+}
 
 export function AdminShell({ children }: { children: ReactNode }) {
   const a = useAdmin();
   const path = usePathname();
+  const sos = useOpenSos(a.status === 'ready');
 
   if (a.status === 'loading') return <div className="auth"><div className="auth-card"><Mark /><p className="muted" style={{ marginTop: 14 }}>Loading…</p></div></div>;
   if (a.status === 'signed-out') return <SignIn />;
@@ -58,17 +83,17 @@ export function AdminShell({ children }: { children: ReactNode }) {
               </select>
             </label>
           )}
-          {a.isOwner && <a className="btn sm ghost" href="/?view=rider">Book a ride</a>}
+          {a.isOwner && <a className="btn sm ghost" href="/ride">Book a ride</a>}
           <span className="who small muted">{p.full_name || p.email}</span>
           <button className="btn sm ghost" onClick={a.signOut}>Sign out</button>
         </div>
       </header>
+      {sos > 0 && path !== '/admin/sos' && <div className="sos-banner" role="alert">🚨 {sos} open SOS alert{sos > 1 ? 's' : ''}. Someone pressed the panic button. <Link href="/admin/sos">Open SOS alerts now</Link></div>}
       <div className="admin">
         <nav className="side" aria-label="Admin">
           {screens.map((s) => (
-            <Link key={s.href} href={s.href} className={path === s.href || (s.href !== '/admin' && path.startsWith(s.href + '/')) ? 'on' : ''} prefetch>{!a.isOwner && s.partnerLabel ? s.partnerLabel : s.label}</Link>
+            <Link key={s.href} href={s.href} className={path === s.href || (s.href !== '/admin' && path.startsWith(s.href + '/')) ? 'on' : ''} prefetch>{!a.isOwner && s.partnerLabel ? s.partnerLabel : s.label}{s.href === '/admin/sos' && sos > 0 && <span className="navbadge">{sos}</span>}</Link>
           ))}
-          <a className="tiny muted" style={{ marginTop: 10 }} href="/?admin=requests">Classic dashboard ↗</a>
           <p className="side-foot">Powered by <a href="https://umvemnyama.co.za" target="_blank" rel="noopener" className="pw">Umvemnyama Group</a></p>
         </nav>
         <main className="main" id="main">{children}</main>

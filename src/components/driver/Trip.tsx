@@ -27,9 +27,10 @@ export function BadgeLine({ b }: { b?: Badge }) {
 const CANCEL_REASONS = ['The rider is not at the pickup', "I can't reach the rider", 'Problem with my car', "Can't get to the pickup (road / distance)", 'The rider asked me to cancel'];
 
 /** The trip the driver is doing now: go to pickup → arrived → get paid → start → complete. */
-export function TripView({ ride, party, badge, onChange, onRate }: {
+export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onChat }: {
   ride: TripRide; party: Party | null; badge?: Badge;
   onChange: (r: TripRide | null) => void; onRate: (rideId: string, name: string, noShow: boolean) => void;
+  unread?: number; onChat?: () => void;
 }) {
   const toast = useToast();
   // the rider pays the fare less any discount (Umdriveni pays you that part) and wallet money
@@ -88,7 +89,8 @@ export function TripView({ ride, party, badge, onChange, onRate }: {
         <div className="grow"><b>{name}</b><div className="small muted">{phone}</div>
           {p.for_name && <div className="tiny muted" style={{ marginTop: 2 }}>Booked by {p.rider_name} · {p.rider_phone}</div>}
           {badge && <div className="tiny" style={{ marginTop: 3 }}><BadgeLine b={badge} /></div>}</div>
-        {phone && <><a className="circle green" href={`tel:${phone}`} aria-label="Call passenger">📞</a><a className="circle green" href={`sms:${phone}`} aria-label="Message passenger">💬</a></>}
+        {phone && <a className="circle green" href={`tel:${phone}`} aria-label="Call passenger">📞</a>}
+        {onChat && <button className="circle green chat-btn" onClick={onChat} aria-label="Message passenger">💬{unread > 0 && <span className="badge">{unread}</span>}</button>}
       </div>
       {p.rider_photo && !ride.for_name && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>Check the rider matches their photo before they get in.</p>}
       <div style={{ marginTop: 14 }}>

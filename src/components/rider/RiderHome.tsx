@@ -1,0 +1,545 @@
+'use client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type * as Leaflet from 'leaflet';
+import { errorText, supabase } from '@/lib/supabase';
+import { enableNotifications, notificationsOn, pushSupported, refreshPush, signOutEverywhere } from '@/lib/session';
+import { distKm, regionOf, STATUS_LABEL, ACTIVE } from '@/lib/util';
+import { money, money2 } from '@/lib/money';
+import type { Promo, Region, Ride, Settings } from '@/lib/database.types';
+import { cleanCode, discountFor, type Quote, type Rewards, type Spot } from '@/lib/rider';
+import { addRecent, allPlaces, frequentSpots, GPS_HELP, locateMe, placeLabel, priceTrip, route } from '@/lib/places';
+import { cardGateway, verifyPayment } from '@/lib/pay';
+import { LeafletMap, carIcon, pinIcon, type LeafletNS } from '@/components/LeafletMap';
+import { useToast } from '@/components/Toast';
+import { ChatSheet, useTripChat } from '@/components/driver/Support';
+import type { RiderProfile } from './RiderApp';
+import { SearchScreen } from './SearchScreen';
+import { SlideToAccept } from './Slide';
+import { RideView, type ChangeTx, type Party } from './RideView';
+import { HelpCentre } from './HelpCentre';
+import { InviteSheet, loadPromos, PosterPopup, ProfileSheet, RiderMenu, TripsSheet, WalletSheet, ZiKipani } from './Extras';
+import { SosButton, SosSheet } from '@/components/Sos';
+
+type Which = 'pickup' | 'dropoff';
+const WORD: Record<Which, string> = { pickup: 'pickup', dropoff: 'destination' };
+const PROMO_KEY = 'umd_promo';
+const stored = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
+const forget = (k: string) => { try { localStorage.removeItem(k); } catch { /* ignore */ } };
+const ROUTE_STYLE = { color: '#1F5A43', weight: 5, opacity: 0.95, lineCap: 'round' as const, lineJoin: 'round' as const };
+
+/** Booking, the live trip and everything around it, for riders. */
+export function RiderHome({ profile: initialProfile, settings, regions }: { profile: RiderProfile; settings: Settings; regions: Region[] }) {
+  const [profile, setProfile] = useState(initialProfile);
+  const toast = useToast();
+  const sb = supabase();
+  const towns = regions.map((r) => r.name).join(' and ') || 'Sterkspruit';
+  const [region, setRegion] = useState<Region | null>(() => regions.find((r) => r.id === stored('umd_region')) ?? regions[0] ?? null);
+  // ---------- booking
+  const [pickup, setPickup] = useState<Spot | null>(null);
+  const [dropoff, setDropoff] = useState<Spot | null>(null);
+  const [quote, setQuote] = useState<Quote | null>(null);
+  const [note, setNote] = useState('');
+  const [pax, setPax] = useState(1);
+  const [pay, setPay] = useState<'cash' | 'card'>('cash');
+  const [forOther, setForOther] = useState(false);
+  const [forName, setForName] = useState(''), [forPhone, setForPhone] = useState('');
+  const [gps, setGps] = useState<'idle' | 'busy' | 'error'>('idle'), [gpsMsg, setGpsMsg] = useState('');
+  const [search, setSearch] = useState<Which | null>(null);
+  const [mapPick, setMapPick] = useState<{ which: Which; hint: string } | null>(null);
+  const [pinLabel, setPinLabel] = useState<{ text: string; bad: boolean; lift: boolean }>({ text: 'Move the map', bad: false, lift: false });
+  const [freq, setFreq] = useState<{ mine: Spot[]; all: Spot[] }>({ mine: [], all: [] });
+  const [carsOnline, setCarsOnline] = useState(0);
+  // ---------- money
+  const [wallet, setWallet] = useState({ balance: 0, pending: 0 });
+  const [useWallet, setUseWallet] = useState(true);
+  const [rewards, setRewards] = useState<Rewards | null>(null);
+  const [useReward, setUseReward] = useState(true);
+  const [promo, setPromo] = useState<{ code: string; percent: number } | null>(null);
+  const [promoOpen, setPromoOpen] = useState(false), [promoText, setPromoText] = useState(''), [promoMsg, setPromoMsg] = useState('');
+  const promoTried = useRef(false);
+  const [cards, setCards] = useState<{ fn: 'payfast' | 'yoco'; on: boolean }>({ fn: 'payfast', on: false });
+  // ---------- the ride
+  const [ride, setRide] = useState<Ride | null>(null);
+  const [party, setParty] = useState<Party | null>(null);
+  const [changes, setChanges] = useState<ChangeTx[]>([]);
+  const [chatFor, setChatFor] = useState<{ ride: Ride; name?: string | null } | null>(null);
+  const [help, setHelp] = useState<{ ride: Ride | null } | null>(null);
+  const [sheet, setSheet] = useState<'menu' | 'trips' | 'wallet' | 'invite' | 'profile' | 'zk' | null>(null);
+  const [promos, setPromos] = useState<Promo[]>([]);
+  const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
+  const [notif, setNotif] = useState(true);
+  const [sosOpen, setSosOpen] = useState(false);
+  // "Install Umdriveni app" (Android / Chrome); iPhone users add it from Safari's Share menu
+  const [install, setInstall] = useState<{ prompt: () => Promise<void> } | null>(null);
+  useEffect(() => {
+    const f = (e: Event) => { e.preventDefault(); setInstall(e as unknown as { prompt: () => Promise<void> }); };
+    addEventListener('beforeinstallprompt', f);
+    return () => removeEventListener('beforeinstallprompt', f);
+  }, []);
+  const iosNotInstalled = typeof navigator !== 'undefined' && /iphone|ipad/i.test(navigator.userAgent) && !(navigator as unknown as { standalone?: boolean }).standalone;
+
+  // ---------- map
+  const mapRef = useRef<{ map: Leaflet.Map; L: LeafletNS; layer: Leaflet.LayerGroup; cars: Leaflet.LayerGroup; me: Leaflet.LayerGroup; driver?: Leaflet.Marker } | null>(null);
+  const [mapReady, setMapReady] = useState(0);
+  const live = useRef({ pickup, dropoff, ride, mapPick, search, region });
+  live.current = { pickup, dropoff, ride, mapPick, search, region };
+
+  const rewardsLeft = +(rewards?.available ?? 0);
+  const discPct = promo ? promo.percent : useReward && rewardsLeft > 0 ? +(rewards?.pct ?? 0) : 0;
+  const disc = quote ? discountFor(quote.fare, discPct) : 0;
+  const walletUse = useWallet && wallet.balance > 0 && quote ? Math.min(wallet.balance, quote.fare - disc) : 0;
+  const due = quote ? Math.max(0, quote.fare - disc - walletUse) : 0;
+
+  const loadWallet = useCallback(async () => {
+    const { data } = await sb.rpc('my_wallet');
+    const d = (data as { balance: number; pending: number }[] | null)?.[0];
+    setWallet({ balance: +(d?.balance ?? 0), pending: +(d?.pending ?? 0) });
+  }, [sb]);
+  const loadRewards = useCallback(async () => { const { data } = await sb.rpc('my_rewards'); setRewards((data as Rewards) ?? null); }, [sb]);
+  const loadChanges = useCallback(async () => {
+    const { data } = await sb.from('wallet_tx').select('id,amount,note').eq('user_id', profile.id).eq('status', 'pending').eq('kind', 'change_credit').order('created_at', { ascending: false }).limit(3);
+    setChanges((data as ChangeTx[]) ?? []);
+  }, [sb, profile.id]);
+  const loadFreq = useCallback(async (r: Region | null) => { setFreq(await frequentSpots(profile.id, r, regions).catch(() => ({ mine: [], all: [] }))); }, [profile.id, regions]);
+
+  // first load: active ride, wallet, rewards, card gateway
+  useEffect(() => {
+    (async () => {
+      const { data: act } = await sb.from('rides').select('*').eq('rider_id', profile.id).in('status', [...ACTIVE]).order('requested_at', { ascending: false }).limit(1);
+      if (act?.[0]) openRide(act[0] as Ride);
+    })();
+    loadWallet(); loadRewards(); loadChanges(); refreshPush();
+    cardGateway().then((c) => { setCards(c); if (!c.on) setPay('cash'); });
+    setNotif(notificationsOn() || !pushSupported());
+    // codes from ?promo= links (kept by the classic app too)
+    const pp = new URLSearchParams(location.search);
+    if (pp.get('promo')) { try { localStorage.setItem(PROMO_KEY, cleanCode(pp.get('promo'))); } catch { /* ignore */ } }
+    if (pp.get('invite')) setSheet('invite');
+    else if (pp.get('profile')) setSheet('profile');
+    else if (pp.get('zk')) setSheet('zk');
+    loadPromos().then(setPromos).catch(() => {});
+    // back from a card gateway's own page (Yoco, or PayFast without the in-app window)
+    const payRide = pp.get('ride'), payRes = pp.get('pay');
+    if (payRide && payRes) cardGateway().then(async (c) => {
+      const v = await verifyPayment(payRide, c.fn);
+      toast(v.pay_status === 'paid' ? 'Payment received. Your driver can start the trip' : payRes === 'success' ? 'Payment is being confirmed. Check again in a moment.' : 'Payment not completed. Try again, or switch to cash.', v.pay_status !== 'paid');
+      if (v.pay_status) setRide((r) => (r && r.id === payRide ? { ...r, ...v } as Ride : r));
+    });
+    if ([...pp.keys()].length) history.replaceState(null, '', location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { loadFreq(region); }, [region, loadFreq]);
+
+  // ---------- choose a pickup or destination; price the trip once both are set
+  const choose = useCallback(async (p: Spot, which: Which) => {
+    const g = regionOf(p, regions);
+    if (!g) return toast(`That spot is outside the Umdriveni areas (${towns}).`, true);
+    const { pickup: pu, dropoff: dr } = live.current;
+    if (which === 'dropoff' && pu && regionOf(pu, regions)?.id !== g.id) {
+      const town = regionOf(pu, regions)?.name ?? 'your town';
+      return toast(`Your pickup is in ${town}, so choose a destination in ${town}. Umdriveni trips stay in one town.`, true);
+    }
+    const other = which === 'pickup' ? dr : pu;
+    if (other && distKm(other, p) < 0.15) return toast(`That's the same place as your ${which === 'pickup' ? 'destination' : 'pickup'}. Choose a different spot.`, true);
+    let a = pu, b = dr;
+    const spot: Spot = { lat: p.lat, lng: p.lng, name: p.name || 'Finding the name…', icon: p.icon };
+    if (which === 'pickup') {
+      a = spot; setPickup(spot); setNote('');
+      if (g.id !== live.current.region?.id) { setRegion(g); try { localStorage.setItem('umd_region', g.id); } catch { /* ignore */ } }
+      if (dr && regionOf(dr, regions)?.id !== g.id) { b = null; setDropoff(null); toast(`Pickup is now in ${g.name}. Choose a destination in ${g.name}.`); }
+    } else { b = spot; setDropoff(spot); }
+    setQuote(null);
+    if (spot.name === 'Finding the name…') {
+      const name = await placeLabel(spot, g);
+      const named = { ...spot, name };
+      if (which === 'pickup') { setPickup((x) => (x === spot ? named : x)); a = named; } else { setDropoff((x) => (x === spot ? named : x)); b = named; }
+      addRecent(named);
+    } else addRecent(spot);
+    if (a && b) {
+      const q = await priceTrip(a, b, settings, regions, g);
+      const cur = live.current;
+      if (cur.ride || !cur.pickup || !cur.dropoff || distKm(cur.pickup, a) > 0.01 || distKm(cur.dropoff, b) > 0.01) return; // changed while pricing
+      setQuote(q);
+    }
+  }, [regions, settings, towns, toast]);
+
+  // ---------- my location
+  const showMe = useCallback((f: { lat: number; lng: number; acc: number }) => {
+    const h = mapRef.current; if (!h) return;
+    h.me.clearLayers();
+    h.L.circle([f.lat, f.lng], { radius: Math.min(f.acc, 500), color: '#2D7FF9', weight: 1, fillColor: '#2D7FF9', fillOpacity: 0.12, interactive: false }).addTo(h.me);
+    h.L.marker([f.lat, f.lng], { icon: h.L.divIcon({ className: 'me-dot', iconSize: [18, 18] }), interactive: false }).addTo(h.me);
+  }, []);
+  const useMyLocation = useCallback(async (silent = false) => {
+    const h = mapRef.current;
+    if (live.current.ride) { if (party?.driver_lat != null && party.driver_lng != null) h?.map.setView([party.driver_lat, party.driver_lng], 16); return; }
+    setGps('busy'); setGpsMsg('');
+    try {
+      const f = await locateMe((x) => { showMe(x); if (!live.current.pickup && regionOf(x, regions)) h?.map.setView([x.lat, x.lng], 16); });
+      showMe(f); setMe(f); setGps('idle'); setSearch(null);
+      if (!regionOf(f, regions)) { toast(`You're outside the Umdriveni areas (${towns}). You can still book a ride for someone who is there.`); setForOther(true); setSearch('pickup'); return; }
+      if (f.acc > 80) startMapPick('pickup', f, `Your location is only accurate to about ${f.acc > 999 ? '1 km' : `${f.acc} m`}. Move the map so the pin is exactly where the driver should fetch you.`);
+      else await choose({ lat: f.lat, lng: f.lng, name: '' }, 'pickup');
+    } catch (e) {
+      const msg = GPS_HELP[(e as { code?: number })?.code ?? 2] ?? GPS_HELP[2]!;
+      setGps('error'); setGpsMsg(msg); if (!silent) toast(msg, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [regions, towns, choose, showMe, toast, party]);
+
+  // ---------- choose on the map: the map slides under a fixed pin
+  const startMapPick = (which: Which, at?: { lat: number; lng: number } | null, hint = '') => {
+    setSearch(null);
+    const h = mapRef.current;
+    const start = at ?? (which === 'pickup' ? live.current.pickup : live.current.dropoff) ?? (which === 'dropoff' ? live.current.pickup : null);
+    if (h && start) h.map.setView([start.lat, start.lng], Math.max(h.map.getZoom(), 16));
+    setMapPick({ which, hint });
+  };
+  const confirmMapPick = async () => {
+    const h = mapRef.current, mp = mapPick; if (!h || !mp) return;
+    const c = h.map.getCenter();
+    setMapPick(null);
+    await choose({ lat: c.lat, lng: c.lng, name: pinLabel.text === 'Finding the name…' || pinLabel.bad ? '' : pinLabel.text }, mp.which);
+    if (mp.which === 'pickup' && !live.current.dropoff) setSearch('dropoff');
+  };
+  useEffect(() => {
+    const h = mapRef.current; if (!h || !mapPick) return;
+    let t: ReturnType<typeof setTimeout>;
+    const label = () => {
+      const c = h.map.getCenter(), p = { lat: c.lat, lng: c.lng }, g = regionOf(p, regions);
+      const pu = live.current.pickup;
+      if (!g) return setPinLabel({ text: 'Outside the Umdriveni areas', bad: true, lift: false });
+      if (mapPick.which === 'dropoff' && pu && regionOf(pu, regions)?.id !== g.id) return setPinLabel({ text: `Outside ${regionOf(pu, regions)?.name}: trips stay in one town`, bad: true, lift: false });
+      setPinLabel({ text: 'Finding the name…', bad: false, lift: false });
+      clearTimeout(t);
+      t = setTimeout(async () => { const n = await placeLabel(p, g); const cc = h.map.getCenter(); if (Math.abs(cc.lat - c.lat) < 1e-6 && Math.abs(cc.lng - c.lng) < 1e-6) setPinLabel({ text: n, bad: false, lift: false }); }, 450);
+    };
+    const lift = () => setPinLabel((x) => ({ ...x, lift: true }));
+    h.map.on('movestart', lift); h.map.on('moveend', label); label();
+    return () => { clearTimeout(t); h.map.off('movestart', lift); h.map.off('moveend', label); };
+  }, [mapPick, regions, mapReady]);
+
+  // ---------- drawing the map
+  useEffect(() => {
+    const h = mapRef.current; if (!h) return;
+    h.layer.clearLayers();
+    if (mapPick) return;
+    if (pickup) h.L.marker([pickup.lat, pickup.lng], { icon: pinIcon(h.L, 'a') }).addTo(h.layer);
+    if (dropoff) h.L.marker([dropoff.lat, dropoff.lng], { icon: pinIcon(h.L, 'b') }).addTo(h.layer);
+    if (quote?.line) h.L.polyline(quote.line, ROUTE_STYLE).addTo(h.layer);
+    // fit everything in the part of the map the sheet doesn't cover
+    const sh = (document.querySelector('.sheet') as HTMLElement | null)?.offsetHeight ?? innerHeight * 0.5;
+    const pad = innerWidth <= 760 ? { paddingTopLeft: [40, 90] as [number, number], paddingBottomRight: [40, Math.min(sh + 24, innerHeight - 200)] as [number, number] } : { paddingTopLeft: [440, 80] as [number, number], paddingBottomRight: [60, 60] as [number, number] };
+    if (quote?.line && quote.line.length > 1) h.map.fitBounds(h.L.polyline(quote.line).getBounds(), pad);
+    else if (pickup && dropoff) h.map.fitBounds(h.L.latLngBounds([[pickup.lat, pickup.lng], [dropoff.lat, dropoff.lng]]), pad);
+    else if (pickup || dropoff) { const p = (pickup ?? dropoff)!; h.map.setView([p.lat, p.lng], 16); }
+  }, [pickup, dropoff, quote, mapPick, mapReady]);
+
+  // cars online (hidden once a driver is on the way)
+  useEffect(() => {
+    const load = async () => {
+      const h = mapRef.current;
+      if (ride && ride.status !== 'requested') { h?.cars.clearLayers(); return; }
+      const { data } = await sb.from('driver_status').select('lat,lng,online').eq('online', true);
+      const list = (data as { lat: number | null; lng: number | null }[]) ?? [];
+      setCarsOnline(list.length);
+      if (!h) return;
+      h.cars.clearLayers();
+      list.filter((d) => d.lat != null && d.lng != null).forEach((d) => h.L.marker([d.lat!, d.lng!], { icon: carIcon(h.L) }).addTo(h.cars));
+    };
+    load(); const iv = setInterval(load, 15000);
+    return () => clearInterval(iv);
+  }, [sb, ride, mapReady]);
+
+  // a tap on the map starts "choose on the map" there
+  useEffect(() => {
+    const h = mapRef.current; if (!h) return;
+    const click = (e: Leaflet.LeafletMouseEvent) => {
+      const c = live.current;
+      if (c.ride || c.search) return;
+      if (c.mapPick) return h.map.panTo(e.latlng);
+      startMapPick(!c.pickup ? 'pickup' : 'dropoff', { lat: e.latlng.lat, lng: e.latlng.lng });
+    };
+    h.map.on('click', click);
+    return () => { h.map.off('click', click); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mapReady]);
+
+  // shops, clinics, schools… on the map (more appear as you zoom in); tap one to use it
+  useEffect(() => {
+    const h = mapRef.current; if (!h) return;
+    let dead = false;
+    const layer = h.L.layerGroup().addTo(h.map);
+    let list: Spot[] = [];
+    const minZoom = (p: Spot) => (p.own ? (p.popular ? 13 : 15) : ['Hospital'].includes(p.category ?? '') ? 13 : ['Clinic', 'School', 'Police station', 'Shopping centre'].includes(p.category ?? '') ? 14 : ['Restaurant / café', 'Church', 'Shop'].includes(p.category ?? '') ? 16 : 15);
+    const draw = () => {
+      layer.clearLayers();
+      const z = h.map.getZoom();
+      for (const p of list) {
+        if (z < minZoom(p)) continue;
+        const label = z >= 16 || p.own ? `<b>${p.name.replace(/[<>&]/g, '')}</b>` : '';
+        const m = h.L.marker([p.lat, p.lng], { icon: h.L.divIcon({ className: `poi${p.own ? ' own' : ''}`, html: `<span>${p.icon ?? '📍'}</span>${label}`, iconSize: [26, 26] }) }).addTo(layer);
+        m.on('click', (e) => {
+          h.L.DomEvent.stopPropagation(e);
+          const c = live.current;
+          if (c.ride || c.search) return;
+          if (c.mapPick) { h.map.panTo([p.lat, p.lng]); return; }
+          const box = document.createElement('div'); box.className = 'poi-pop';
+          box.innerHTML = `<b>${p.icon ?? ''} ${p.name.replace(/[<>&]/g, '')}</b>${p.category ? `<div class="tiny muted">${p.category}</div>` : ''}<div class="row" style="gap:6px;margin-top:8px"><button class="btn sm ghost" data-use="pickup">Pickup here</button><button class="btn sm" data-use="dropoff">Go here</button></div>`;
+          const pop = h.L.popup({ closeButton: false, offset: [0, -8], className: 'umd-pop' }).setLatLng([p.lat, p.lng]).setContent(box).openOn(h.map);
+          box.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) => (b.onclick = () => { h.map.closePopup(pop); choose({ ...p }, b.dataset.use as Which); }));
+        });
+      }
+    };
+    allPlaces(region).then((l) => { if (dead) return; list = l; draw(); }).catch(() => {});
+    h.map.on('zoomend', draw);
+    return () => { dead = true; h.map.off('zoomend', draw); layer.remove(); };
+  }, [mapReady, region, choose]);
+
+  // a poster's "Get a ride there"
+  const rideTo = (p: Promo) => {
+    if (live.current.ride) return toast('Finish your current ride first', true);
+    if (p.lat == null || p.lng == null) return;
+    const name = p.venue_name || p.title;
+    if (live.current.pickup && distKm(live.current.pickup, { lat: p.lat, lng: p.lng }) < 0.15) return toast(`You're already at ${name} 🎉`);
+    choose({ lat: p.lat, lng: p.lng, name }, 'dropoff');
+    if (!live.current.pickup) useMyLocation();
+    toast(`Destination set: ${name}`);
+  };
+
+  // first visit: find the rider
+  useEffect(() => { if (mapReady === 1 && !live.current.ride) useMyLocation(true); }, [mapReady, useMyLocation]);
+
+  // ---------- the ride: realtime + an 8-second safety net, and where the driver is
+  const refreshParty = useCallback(async (r: Ride) => {
+    if (!r.driver_id) return;
+    const { data } = await sb.rpc('ride_party', { p_ride_id: r.id });
+    const p = (data as Party[] | null)?.[0] ?? null;
+    setParty(p);
+    const h = mapRef.current;
+    if (h && p?.driver_lat != null && p.driver_lng != null && ['accepted', 'arrived', 'in_progress'].includes(r.status)) {
+      if (!h.driver) h.driver = h.L.marker([p.driver_lat, p.driver_lng], { icon: carIcon(h.L), zIndexOffset: 900 }).addTo(h.map);
+      else h.driver.setLatLng([p.driver_lat, p.driver_lng]);
+    } else if (h?.driver) { h.driver.remove(); h.driver = undefined; }
+  }, [sb]);
+  const openRide = useCallback((r: Ride) => {
+    setRide(r); setSearch(null); setMapPick(null);
+    setPickup({ lat: r.pickup_lat, lng: r.pickup_lng, name: r.pickup_address });
+    setDropoff({ lat: r.dropoff_lat, lng: r.dropoff_lng, name: r.dropoff_address });
+    route({ lat: r.pickup_lat, lng: r.pickup_lng }, { lat: r.dropoff_lat, lng: r.dropoff_lng }).then((q) => setQuote({ ...q, approachKm: 0, approachMin: 0, fare: +r.est_fare }));
+  }, []);
+  const rideId = ride?.id;
+  useEffect(() => {
+    if (!rideId) return;
+    const ch = sb.channel(`ride-${rideId}`)
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'rides', filter: `id=eq.${rideId}` }, (p) => {
+        const n = p.new as Ride;
+        setRide((old) => {
+          if (old && old.status !== n.status) { navigator.vibrate?.(200); toast(STATUS_LABEL[n.status] ?? n.status); if (+n.change_credit > 0) loadChanges(); }
+          return n;
+        });
+        refreshParty(n);
+      }).subscribe();
+    const iv = setInterval(async () => {
+      const { data } = await sb.from('rides').select('*').eq('id', rideId).single();
+      if (data) setRide((old) => { const n = data as Ride; if (old && (old.status !== n.status || old.pay_status !== n.pay_status)) { if (old.status !== n.status) toast(STATUS_LABEL[n.status] ?? n.status); return n; } return old; });
+      if (data) refreshParty(data as Ride);
+    }, 8000);
+    return () => { sb.removeChannel(ch); clearInterval(iv); };
+  }, [sb, rideId, refreshParty, toast, loadChanges]);
+  useEffect(() => { if (ride) refreshParty(ride); }, [ride?.id, ride?.status, refreshParty]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // trip chat: unread count + a toast for new messages while it's closed
+  const chatOpen = useRef(false); chatOpen.current = !!chatFor;
+  const chat = useTripChat(ride?.driver_id ? ride.id : null, profile.id, (m) => { if (!chatOpen.current) { navigator.vibrate?.([60, 40, 60]); toast(`💬 Driver: ${m.body.slice(0, 80)}`); } });
+
+  const resetBooking = () => {
+    const h = mapRef.current;
+    if (h?.driver) { h.driver.remove(); h.driver = undefined; }
+    setRide(null); setParty(null); setPickup(null); setDropoff(null); setQuote(null); setNote(''); setForOther(false); setForName(''); setForPhone('');
+    loadWallet(); loadFreq(region); useMyLocation(true);
+  };
+
+  // ---------- promo codes
+  const applyPromo = async (code: string, quiet = false) => {
+    code = cleanCode(code); if (!code) return;
+    const { data, error } = await sb.rpc('check_promo', { p_code: code });
+    const res = (error ? { ok: false, message: errorText(error) } : data) as { ok: boolean; code?: string; percent?: number; message?: string };
+    if (res?.ok) { setPromo({ code: res.code ?? code, percent: +(res.percent ?? 0) }); setPromoOpen(false); setPromoMsg(''); toast(res.message ?? 'Promo code applied'); }
+    else if (quiet) { toast(res?.message || "That promo code can't be used", true); forget(PROMO_KEY); }
+    else setPromoMsg(res?.message || "That code didn't work");
+  };
+  useEffect(() => {
+    if (quote && !promo && !promoTried.current && stored(PROMO_KEY)) { promoTried.current = true; applyPromo(stored(PROMO_KEY), true); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quote]);
+
+  // ---------- book
+  const requestRide = async (reset: () => void) => {
+    if (!pickup || !dropoff || !quote) return reset();
+    if (forOther && (!forName.trim() || forPhone.replace(/\D/g, '').length < 9)) { reset(); return toast("Add the passenger's name and cellphone number", true); }
+    const { data, error } = await sb.rpc('request_ride', {
+      p_pickup_lat: pickup.lat, p_pickup_lng: pickup.lng, p_pickup_address: (note.trim() ? `${pickup.name} (${note.trim()})` : pickup.name).slice(0, 200),
+      p_dropoff_lat: dropoff.lat, p_dropoff_lng: dropoff.lng, p_dropoff_address: dropoff.name,
+      p_distance_km: +quote.km.toFixed(2), p_duration_min: +quote.min.toFixed(1),
+      p_approach_km: +(quote.approachKm || 0).toFixed(2), p_approach_min: +(quote.approachMin || 0).toFixed(1),
+      p_payment_method: pay === 'card' && cards.on ? 'card' : 'cash', p_passengers: pax,
+      p_for_name: forOther ? forName.trim() : null, p_for_phone: forOther ? forPhone.trim() : null,
+      p_accept_fare: quote.fare, p_use_wallet: walletUse > 0,
+      p_promo_code: promo?.code ?? null, p_use_reward: !promo && useReward && rewardsLeft > 0,
+    });
+    if (error) {
+      reset(); const m = errorText(error); toast(m, true);
+      if (promo && /promo code/i.test(m)) { setPromo(null); forget(PROMO_KEY); }
+      if (/profile photo/i.test(m)) location.href = '/?next=ride';
+      return;
+    }
+    const r = data as Ride;
+    if (+r.wallet_applied > 0) loadWallet();
+    if (r.discount_kind === 'promo') forget(PROMO_KEY);
+    setPromo(null); setPromoOpen(false); promoTried.current = true;
+    if (r.discount_kind) loadRewards();
+    openRide(r);
+    if (!notificationsOn() && pushSupported() && typeof Notification !== 'undefined' && Notification.permission === 'default') enableNotifications().then(() => setNotif(notificationsOn()));
+  };
+
+  // frequent spots as one-tap chips (hides the ones already chosen)
+  const chips = useMemo(() => {
+    const out: (Spot & { mine?: boolean })[] = [];
+    for (const x of [...freq.mine.map((m) => ({ ...m, mine: true })), ...freq.all]) {
+      if (out.length >= 6 || !regionOf(x, regions) || out.some((o) => distKm(o, x) < 0.1)) continue;
+      if ((pickup && distKm(pickup, x) < 0.15) || (dropoff && distKm(dropoff, x) < 0.15)) continue;
+      out.push(x);
+    }
+    return out;
+  }, [freq, regions, pickup, dropoff]);
+
+  // ---------- the sheet
+  const ready = !!(pickup && dropoff);
+  let body;
+  if (ride) {
+    body = <RideView ride={ride} party={party} profile={profile} payFn={cards.fn} unread={chat.unread} changes={changes}
+      onRide={setRide} onChat={() => { chat.clear(); setChatFor({ ride, name: party?.driver_name }); }} onHelp={() => setHelp({ ride })} onDone={resetBooking} onChanges={() => { loadChanges(); loadWallet(); }} />;
+    if (ride.status === 'requested' && !notif) body = <>{body}<div className="notify-card" style={{ marginTop: 12 }}><span className="ic">🔔</span><div className="grow"><b>Turn on notifications</b><div className="small">We&apos;ll tell you the moment a driver accepts, even if you leave the app.</div></div><button className="btn sm" onClick={() => enableNotifications().then(() => setNotif(notificationsOn()))}>Allow</button></div></>;
+  } else if (mapPick) {
+    const w = mapPick.which;
+    body = <>
+      <h2>{w === 'pickup' ? (forOther ? 'Where should we fetch them?' : 'Where should we fetch you?') : 'Where are you going?'}</h2>
+      <p className="small muted" style={{ margin: '6px 0 14px' }}>{mapPick.hint || 'Move the map until the pin is on the exact spot. Zoom in with two fingers.'}</p>
+      <button className="btn block" disabled={pinLabel.bad} onClick={confirmMapPick}>Confirm {WORD[w]}</button>
+      <button className="btn ghost block" style={{ marginTop: 8 }} onClick={() => { setMapPick(null); setSearch(w); }}>Search instead</button>
+    </>;
+  } else {
+    body = <>
+      <div className="row between"><h2>{ready ? 'Your ride' : 'Where to?'}</h2><span className={`pill ${carsOnline ? 'green live' : ''}`}><span className="dot" />{carsOnline ? `${carsOnline} car${carsOnline > 1 ? 's' : ''} online` : 'No cars online'}</span></div>
+      {!ready && promos.length > 0 && <button className="zk-chip" onClick={() => setSheet('zk')}>
+        <span className="zk-thumb" style={{ backgroundImage: `url('${/^https?:/.test(promos[0]!.image_url) ? promos[0]!.image_url : `/${promos[0]!.image_url.replace(/^\/+/, '')}`}')` }} />
+        <span className="grow"><b>Zi Kipani around you 🎉</b><span className="tiny">{promos[0]!.title}{promos.length > 1 ? ` + ${promos.length - 1} more` : ''}</span></span><span className="go">›</span></button>}
+      <div className="locsearch" style={{ marginTop: 14 }}>
+        <button className="loc" onClick={() => setSearch('pickup')}><span className="pin a" /><span className="grow"><div className="lbl">Pickup{forOther ? ' (for someone else)' : ''}</div>
+          <div className={`val ${pickup ? '' : 'ph'}`}>{pickup ? pickup.name : gps === 'busy' ? <><span className="spin" /> Finding your location…</> : 'Set pickup'}</div></span><span className="edit">{pickup ? 'Change' : ''}</span></button>
+        <button className="loc" onClick={() => setSearch('dropoff')}><span className="pin b" /><span className="grow"><div className="lbl">Destination</div>
+          <div className={`val ${dropoff ? '' : 'ph'}`}>{dropoff ? dropoff.name : 'Where are you going?'}</div></span><span className="edit">{dropoff ? 'Change' : ''}</span></button>
+      </div>
+      {gps === 'error' && !pickup && <p className="tiny" style={{ color: '#B3261E', margin: '8px 4px 0' }}>{gpsMsg}</p>}
+      {!ready && chips.length > 0 && <><div className="ss-h" style={{ padding: '14px 4px 0' }}>Frequent spots</div>
+        <div className="chips">{chips.map((x, i) => <button key={i} onClick={() => choose(x, !pickup ? 'pickup' : 'dropoff')}>{x.mine ? '⭐' : '🔥'} {x.name}</button>)}</div></>}
+      {!ready && <>
+        <div className="quick">
+          {!pickup && <button onClick={() => gps !== 'busy' && useMyLocation()}><span>📍</span><span>My location</span></button>}
+          <button onClick={() => startMapPick(!pickup ? 'pickup' : 'dropoff')}><span>🗺️</span><span>Pin on map</span></button>
+        </div>
+        <p className="tiny muted" style={{ margin: '10px 4px 0' }}>From {money(settings.min_fare)} · {money2(settings.per_km)}/km · {money2(settings.per_min)}/min · counted from {region?.name ?? 'Sterkspruit'} town to your pickup, then to your destination</p>
+      </>}
+      {ready && !quote && <div className="fare" style={{ marginTop: 14 }}><div><div className="lbl">Estimated fare</div><div className="sub">Working out your price…</div></div><div className="price"><span className="spin" /></div></div>}
+      {quote && <>
+        <div className="field" style={{ margin: '12px 0 0' }}><input className="input" maxLength={80} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note for the driver, e.g. green gate opposite the clinic" /></div>
+        <div className="fare" style={{ marginTop: 12 }}>
+          <div><div className="lbl">Your fare</div><div className="sub">{quote.km.toFixed(1)} km trip{quote.approachKm >= 0.5 ? ` + ${quote.approachKm.toFixed(1)} km from town to fetch you` : ''} · fixed price, paid upfront</div></div>
+          <div className="price">{disc > 0 && <s className="was">{money(quote.fare)}</s>}{money(quote.fare - disc)}</div>
+        </div>
+        <div className="who">
+          <div className="small" style={{ fontWeight: 800 }}>Who&apos;s riding?</div>
+          <div className="seg2"><button className={forOther ? '' : 'on'} onClick={() => setForOther(false)}>Me</button><button className={forOther ? 'on' : ''} onClick={() => setForOther(true)}>Someone else</button></div>
+          {forOther && <><div className="grid2 friend">
+            <input className="input" value={forName} onChange={(e) => setForName(e.target.value)} placeholder="Their name" autoComplete="off" />
+            <input className="input" type="tel" value={forPhone} onChange={(e) => setForPhone(e.target.value)} placeholder="Their cellphone" autoComplete="off" />
+          </div><p className="tiny muted" style={{ margin: '6px 2px 0' }}>The driver will call them on arrival. You can share the live trip with them on WhatsApp.</p></>}
+        </div>
+        <div className="pax">
+          <div><div className="small" style={{ fontWeight: 800 }}>Passengers</div><div className="tiny muted">{pax <= 2 ? 'Small' : pax <= 4 ? 'Medium' : 'Van'} car or bigger</div></div>
+          <div className="stepper"><button aria-label="Fewer passengers" disabled={pax <= 1} onClick={() => setPax(pax - 1)}>−</button><b>{pax}</b><button aria-label="More passengers" disabled={pax >= 6} onClick={() => setPax(pax + 1)}>+</button></div>
+        </div>
+        <div style={{ marginTop: 14 }}><div className="small" style={{ fontWeight: 800 }}>Payment method</div>
+          <div className="paychips">
+            <button className={pay === 'card' ? 'on' : ''} disabled={!cards.on} onClick={() => setPay('card')}>Card<small>{cards.on ? 'pay in app' : 'coming soon'}</small></button>
+            <button className={pay === 'cash' ? 'on' : ''} onClick={() => setPay('cash')}>Cash<small>pay driver</small></button>
+          </div>
+          {wallet.balance > 0 && <label className="wallet-use"><input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} /><span className="grow"><b>Use my Umdriveni wallet</b><span className="tiny muted">{money2(wallet.balance)} available</span></span><b>−{money2(walletUse || Math.min(wallet.balance, quote.fare))}</b></label>}
+          {promo ? <div className="wallet-use on"><span className="ic-gift">🎁</span><span className="grow"><b>Promo {promo.code}</b><span className="tiny muted">{promo.percent}% off this trip{rewardsLeft ? ' · your invite rewards stay for another trip' : ''}</span></span><b>−{money(disc)}</b><button className="link small" style={{ marginLeft: 8 }} onClick={() => { setPromo(null); forget(PROMO_KEY); }}>Remove</button></div>
+            : rewardsLeft > 0 && <label className="wallet-use"><input type="checkbox" checked={useReward} onChange={(e) => setUseReward(e.target.checked)} /><span className="grow"><b>Use an invite reward · {+(rewards?.pct ?? 10)}% off</b><span className="tiny muted">{rewardsLeft} discounted trip{rewardsLeft === 1 ? '' : 's'} from friends who joined</span></span><b>−{money(discountFor(quote.fare, +(rewards?.pct ?? 10)))}</b></label>}
+          {!promo && (promoOpen ? <>
+            <div className="promo-row"><input className="input" maxLength={20} value={promoText} onChange={(e) => setPromoText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyPromo(promoText); } }} placeholder="Promo code" autoComplete="off" autoCapitalize="characters" autoFocus /><button className="btn sm" onClick={() => applyPromo(promoText)}>Apply</button></div>
+            {promoMsg ? <p className="tiny" style={{ color: '#B3261E', margin: '6px 2px 0' }}>{promoMsg}</p> : <p className="tiny muted" style={{ margin: '6px 2px 0' }}>One discount per trip{rewardsLeft && useReward ? '. A promo code replaces your invite reward on this trip' : ''}.</p>}
+          </> : <button className="link small" style={{ marginTop: 8 }} onClick={() => { setPromoOpen(true); setPromoMsg(''); setPromoText(stored(PROMO_KEY)); }}>Have a promo code?</button>)}
+          <p className="tiny muted" style={{ margin: '8px 2px 0' }}>{walletUse && !due ? `Paid in full from your wallet (${money2(walletUse)}).`
+            : `${walletUse ? `${money2(walletUse)} from your wallet, then ` : ''}${pay === 'card' && cards.on ? `${money(due)} by card on ${cards.fn === 'yoco' ? 'Yoco' : 'PayFast'}'s secure page once your driver accepts, before the trip starts.` : `${money(due)} cash to your driver at pickup, before the trip starts. No change? It goes to your Umdriveni wallet.`}`}</p>
+        </div>
+        <div style={{ marginTop: 16 }}><SlideToAccept key={`${quote.fare}-${disc}`} text={`Slide to accept ${money(quote.fare - disc)}`} onDone={requestRide} /></div>
+        <p className="tiny muted" style={{ margin: '8px 2px 0', textAlign: 'center' }}>By sliding you accept this price. A driver then makes their way to you.</p>
+      </>}
+    </>;
+  }
+
+  const centre: [number, number] = region ? [+region.center_lat, +region.center_lng] : [+settings.center_lat, +settings.center_lng];
+  return (
+    <div className="shell">
+      <div className="float-top">
+        <button className="circle" aria-label="Menu" onClick={() => setSheet('menu')}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h16" /></svg></button>
+        <div className="title-chip">Book a ride</div>
+        <button className="circle" aria-label="My location" onClick={() => gps !== 'busy' && useMyLocation()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></svg></button>
+      </div>
+      <div className="mapwrap">
+        <LeafletMap className="map" zoomControl={false} center={centre} zoom={14}
+          onReady={(map, L) => { mapRef.current = { map, L, layer: L.layerGroup().addTo(map), cars: L.layerGroup().addTo(map), me: L.layerGroup().addTo(map) }; setMapReady((n) => n + 1); }} />
+        {mapPick && <div className={`centre-pin${pinLabel.lift ? ' lift' : ''}`} data-k={mapPick.which === 'pickup' ? 'a' : 'b'}><div className={`cp-label${pinLabel.bad ? ' bad' : ''}`}>{pinLabel.text}</div><div className="cp-pin" /><div className="cp-shadow" /></div>}
+        <aside className="sheet"><div className="sheet-body">{body}</div></aside>
+      </div>
+      {ride && ['accepted', 'arrived', 'in_progress'].includes(ride.status) && <SosButton rideId={ride.id} who="rider" name={profile.full_name} phone={profile.phone} />}
+      {sosOpen && <SosSheet rideId={ride?.id} who="rider" name={profile.full_name} phone={profile.phone} onClose={() => setSosOpen(false)} />}
+      {profile.is_test && <div className="test-banner">TEST ACCOUNT · not real trips</div>}
+      {search && <SearchScreen which={search} pickup={pickup} dropoff={dropoff} region={region} regions={regions} freq={freq} forOther={forOther} gps={gps} gpsMsg={gpsMsg}
+        onPick={async (x) => { const w = search; setSearch(null); await choose(x, w); if (w === 'pickup' && !live.current.dropoff) setSearch('dropoff'); }}
+        onMap={() => startMapPick(search)} onGps={() => useMyLocation()} onSwitch={setSearch} onClose={() => setSearch(null)}
+        onTown={(g) => {
+          setRegion(g); try { localStorage.setItem('umd_region', g.id); } catch { /* ignore */ }
+          if (pickup && regionOf(pickup, regions)?.id !== g.id) setPickup(null);
+          if (dropoff && regionOf(dropoff, regions)?.id !== g.id) setDropoff(null);
+          setQuote(null); mapRef.current?.map.setView([+g.center_lat, +g.center_lng], 14);
+        }} />}
+      {sheet === 'menu' && <RiderMenu name={profile.full_name} onClose={() => setSheet(null)} items={[
+        ['🧾', 'My trips', () => setSheet('trips')],
+        ['👛', `Wallet${wallet.balance ? ` · ${money2(wallet.balance)}` : ''}`, () => setSheet('wallet')],
+        ['🎁', `Invite friends${rewardsLeft ? ` · ${rewardsLeft} discount${rewardsLeft === 1 ? '' : 's'} ready` : ''}`, () => setSheet('invite')],
+        ['💬', 'Help', () => setHelp({ ride: null })],
+        ['🚨', 'SOS: call emergency services', () => setSosOpen(true)],
+        ...(!notif ? [['🔔', 'Turn on notifications', () => enableNotifications().then(() => setNotif(notificationsOn()))] as [string, string, () => void]] : []),
+        ['🎉', `Zi Kipani · what's on${promos.length ? ` (${promos.length})` : ''}`, () => setSheet('zk')],
+        ['👤', 'My profile', () => setSheet('profile')],
+        ...(install ? [['📲', 'Install Umdriveni app', () => { install.prompt(); setInstall(null); }] as [string, string, () => void]]
+          : iosNotInstalled ? [['📲', 'Install: tap Share → Add to Home Screen', () => {}] as [string, string, () => void]] : []),
+        ['🚗', 'Apply to drive', () => { location.href = '/apply'; }],
+        ...(profile.role === 'admin' ? [['🛠️', 'Admin dashboard', () => { location.href = '/admin'; }] as [string, string, () => void]] : []),
+        ['↩️', 'Sign out', () => { if (confirm('Sign out of Umdriveni on this phone?')) signOutEverywhere(); }],
+      ]} />}
+      {sheet === 'trips' && <TripsSheet riderId={profile.id} onClose={() => setSheet(null)} onHelp={(r) => { setSheet(null); setHelp({ ride: r }); }} />}
+      {sheet === 'wallet' && <WalletSheet userId={profile.id} onClose={() => setSheet(null)} onChanged={() => { loadWallet(); loadChanges(); }} />}
+      {sheet === 'profile' && <ProfileSheet profile={profile} onClose={() => setSheet(null)} onSaved={(x) => setProfile((p) => ({ ...p, ...x }))} />}
+      {sheet === 'zk' && <ZiKipani list={promos} me={me ?? pickup} onRide={rideTo} onInvite={() => setSheet('invite')} onClose={() => setSheet(null)} />}
+      {profile.role !== 'admin' && <PosterPopup onRide={rideTo} onInvite={() => setSheet('invite')} />}
+      {sheet === 'invite' && <InviteSheet towns={towns} onClose={() => { setSheet(null); loadRewards(); }} />}
+      {help && <HelpCentre profile={profile} hours={settings} startRide={help.ride} onClose={() => setHelp(null)} onChat={(r, name) => setChatFor({ ride: r, name })} onSos={() => { setHelp(null); setSosOpen(true); }} />}
+      {chatFor && <ChatSheet rideId={chatFor.ride.id} me={profile.id} riderName={chatFor.name ?? 'Your driver'} role="rider" onClose={() => { setChatFor(null); chat.clear(); }} />}
+    </div>
+  );
+}

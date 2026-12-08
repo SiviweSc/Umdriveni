@@ -6,7 +6,7 @@ import './styles-2.css';
 export const metadata: Metadata = {
   title: { default: 'Umdriveni', template: '%s · Umdriveni' },
   description: 'Umdriveni — rides around Sterkspruit and Aliwal North.',
-  robots: { index: false, follow: false }, // the admin is private; the public site is public/index.html
+  robots: { index: false, follow: false }, // app screens are private; / and /apply say index themselves
   icons: { icon: '/favicon.svg' },
 };
 

@@ -17,6 +17,7 @@ export default function RidesPage() {
   const [search, setSearch] = useState('');
   const [note, setNote] = useState('');
   const [showTest, setShowTest] = useState(false);
+  const [chatFor, setChatFor] = useState<string | null>(null);
 
   const { data, error, loading, reload } = useData(async () => {
     const sb = supabase();
@@ -67,12 +68,34 @@ export default function RidesPage() {
                 <td className="small">{r.rider_rating ? <span title="Rider's rating of the driver">{'★'.repeat(r.rider_rating)}</span> : '—'}{r.feedback_status === 'open' && <div><span className="pill red">Needs attention</span></div>}</td>
                 <td><span className={`pill ${STATUS_PILL[r.status] ?? ''}`}>{r.status.replace('_', ' ')}</span>
                   {r.status === 'cancelled' && <div className="tiny muted" style={{ marginTop: 4, maxWidth: 200 }}>by {r.cancelled_by ?? '?'}{r.cancel_reason ? `: ${r.cancel_reason}` : ''}</div>}</td>
-                <td>{ACTIVE.includes(r.status) && <button className="btn sm ghost" onClick={() => cancel(r.id)}>Cancel</button>}</td>
+                <td><div className="row" style={{ gap: 6 }}>{r.driver_id && <button className="btn sm ghost" title="Messages between rider and driver" onClick={() => setChatFor(r.id)}>💬</button>}
+                  {ACTIVE.includes(r.status) && <button className="btn sm ghost" onClick={() => cancel(r.id)}>Cancel</button>}</div></td>
               </tr>
             )) : <tr><td colSpan={showArea ? 11 : 10} className="muted">No rides.</td></tr>}
           </tbody></table>
         </div>
       )}
+      {chatFor && data && <ChatLog rideId={chatFor} names={data.names} onClose={() => setChatFor(null)} />}
     </>
+  );
+}
+
+/** The office reading a trip's chat (for complaints and safety). */
+function ChatLog({ rideId, names, onClose }: { rideId: string; names: Map<string, string>; onClose: () => void }) {
+  const { data } = useData(async () => {
+    const { data: m } = await supabase().from('messages').select('*').eq('ride_id', rideId).order('created_at');
+    return (m ?? []) as { id: string; sender_id: string | null; body: string; created_at: string; read_at: string | null }[];
+  }, [rideId]);
+  return (
+    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="menu">
+        <div className="row between"><h3 style={{ fontSize: 19 }}>Trip messages</h3><button className="circle green" style={{ width: 38, height: 38 }} aria-label="Close" onClick={onClose}>✕</button></div>
+        <div className="chat-list">
+          {!data ? <p className="muted small">Loading…</p> : data.length ? data.map((m) => (
+            <div key={m.id} className="bubble"><b className="tiny">{names.get(m.sender_id ?? '') ?? 'Someone'}</b><br />{m.body}<span>{when(m.created_at)}{m.read_at ? ' · read' : ''}</span></div>
+          )) : <p className="muted small">No messages on this trip.</p>}
+        </div>
+      </div>
+    </div>
   );
 }

@@ -1,7 +1,7 @@
 {
-  "name": "Umdriveni — Rides in Sterkspruit",
+  "name": "Umdriveni — Rides in Sterkspruit and Aliwal North",
   "short_name": "Umdriveni",
-  "description": "Safe, affordable rides around Sterkspruit. Powered by Umvemnyama Group.",
+  "description": "Safe, affordable rides around Sterkspruit and Aliwal North. Powered by Umvemnyama Group.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

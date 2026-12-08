@@ -1,0 +1,27 @@
+/* Rider styles carried over from the classic app (public/styles-*.css) that the Next.js styles did not have yet. */
+/* v36 help centre */
+.help-overlay .menu.help{max-height:92vh;overflow:auto}
+.help-head{gap:10px;margin-bottom:4px}
+.help-head h3{font-size:22px;margin:0}
+.help-h{font-size:17px;margin:20px 0 10px}
+.help-trip{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:12px;cursor:pointer;font:inherit;color:inherit}
+.help-trip b{display:block;font-size:15px;line-height:1.25}
+.help-car{width:52px;height:52px;flex:none;border-radius:14px;background:var(--line-2);display:grid;place-items:center;color:var(--ink-2,#555)}
+.help-car svg{width:28px;height:28px}
+.help-topics{display:grid;gap:8px}
+.help-topic{display:flex;justify-content:space-between;align-items:center;gap:10px;width:100%;text-align:left;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:14px 18px;font:inherit;font-weight:700;font-size:15px;cursor:pointer;color:inherit}
+.help-topic span{color:var(--muted,#888);font-weight:400}
+.help-topic.danger{color:#b2412e;border-color:#efc9c0}
+.help-card{border:1px solid var(--line);border-radius:18px;padding:14px;margin-top:10px;background:var(--line-2)}
+.help-route{margin:10px 0 6px;display:grid;gap:6px;font-size:14px}
+.help-route .dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:8px;vertical-align:middle}
+.help-route .dot.g{background:var(--green,#1f5c45)}
+.help-route .dot.b{background:#222}
+.help-body{margin-top:12px;font-size:15px;line-height:1.5}
+.help-body p{margin:0 0 10px}
+.help-resolve{margin-top:18px;padding-top:14px;border-top:1px solid var(--line-2)}
+.help-resolve b{display:block;margin-bottom:10px}
+.stars.big{display:flex;gap:6px;margin:8px 0 12px}
+.stars.big button{font-size:34px;background:none;border:0;color:#d9d4c7;cursor:pointer;padding:0}
+.stars.big button.on{color:#e8a317}
+.btn svg{width:20px;height:20px;flex:none}

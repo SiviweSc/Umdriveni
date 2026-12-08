@@ -23,6 +23,7 @@ export default function SettingsPage() {
     <>
       <h2>Rates &amp; settings</h2>
       <FaresForm settings={a.settings} />
+      <HelpHoursPanel settings={a.settings} />
       <Areas />
       <Partners />
       <PayFastPanel />
@@ -221,6 +222,38 @@ function YocoPanel() {
           <p className="small" style={{ margin: '-6px 0 12px' }}>{data.connected ? '✓ Connected. Pressing Connect makes Yoco the card gateway again.' : 'Your Yoco key is set. Press Connect so Yoco can tell Umdriveni when a payment goes through.'}</p>
           <button className="btn ghost sm" onClick={connect} disabled={busy}>{busy ? 'Connecting…' : 'Connect Yoco'}</button>
         </>}
+    </div>
+  );
+}
+
+/** The help line: WhatsApp Business takes messages 24/7; these are the hours someone answers (shown in the apps). */
+function HelpHoursPanel({ settings }: { settings: Settings }) {
+  const a = useAdmin();
+  const toast = useToast();
+  const [days, setDays] = useState<number[]>(settings.help_days ?? [1, 2, 3, 4, 5, 6, 7]);
+  const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = Object.fromEntries(new FormData(e.currentTarget)) as Record<string, string>;
+    if (!days.length) return toast('Pick at least one day', true);
+    const { error } = await supabase().from('settings').update({ help_open: f.open, help_close: f.close, help_days: [...days].sort(), help_note: f.note?.trim() || null }).eq('id', 1);
+    if (error) return toast(errorText(error), true);
+    toast('Help line hours saved'); a.refresh();
+  }
+  return (
+    <div className="panel"><h3>Help line hours</h3>
+      <p className="small muted" style={{ margin: '-6px 0 12px' }}>Riders and drivers can WhatsApp 064 530 9892 any time, 24/7. These are the hours someone answers. The apps show &quot;answering now&quot; or when you&apos;ll reply. For 24-hour cover, set 00:00 to 23:59. Set the same hours as your WhatsApp Business away message.</p>
+      <form className="stack" onSubmit={save}>
+        <div className="row wrap" style={{ gap: 6 }}>{DAY.map((d, i) => (
+          <label key={d} className={`chip-toggle ${days.includes(i + 1) ? 'on' : ''}`}><input type="checkbox" checked={days.includes(i + 1)} onChange={(e) => setDays(e.target.checked ? [...days, i + 1] : days.filter((x) => x !== i + 1))} />{d}</label>
+        ))}</div>
+        <div className="row wrap" style={{ gap: 10 }}>
+          <div><label htmlFor="ho">From</label><input id="ho" className="input" type="time" name="open" defaultValue={String(settings.help_open ?? '06:00').slice(0, 5)} required /></div>
+          <div><label htmlFor="hc">Until</label><input id="hc" className="input" type="time" name="close" defaultValue={String(settings.help_close ?? '22:00').slice(0, 5)} required /></div>
+        </div>
+        <div><label htmlFor="hn">Note shown in the apps <span className="muted">(optional)</span></label><input id="hn" className="input" name="note" maxLength={160} defaultValue={settings.help_note ?? ''} placeholder="e.g. Closed on Christmas Day" /></div>
+        <div><button className="btn">Save hours</button></div>
+      </form>
     </div>
   );
 }

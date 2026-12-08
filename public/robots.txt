@@ -1,5 +1,8 @@
 User-agent: *
 Allow: /
 Disallow: /*?trip=
+Disallow: /admin
+Disallow: /driver
+Disallow: /ride
 
-Sitemap: https://umdriveniapp.vercel.app/sitemap.xml
+Sitemap: https://www.umdriveni.app/sitemap.xml

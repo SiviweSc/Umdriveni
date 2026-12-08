@@ -1,6 +1,6 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
-import { CONTRACT, CONTRACT_INTRO, CONTRACT_TITLE, CONTRACT_VERSION } from '@/lib/contract';
+import { CONTRACT, CONTRACT_INTRO, CONTRACT_TITLE, CONTRACT_VERSION, POLICY, POLICY_INTRO, POLICY_TITLE } from '@/lib/contract';
 import { supabase } from '@/lib/supabase';
 import type { DriverContract } from '@/lib/database.types';
 
@@ -15,7 +15,24 @@ export function ContractText({ compact = false }: { compact?: boolean }) {
           <ul>{c.points.map((p) => <li key={p}>{p}</li>)}</ul>
         </section>
       ))}
+      <PolicyText />
       <p className="tiny muted">{CONTRACT_TITLE} · version {CONTRACT_VERSION}</p>
+    </div>
+  );
+}
+
+/** Schedule A: the suspension & removal policy (part of the agreement; also shown on its own). */
+export function PolicyText() {
+  return (
+    <div className="policy">
+      <h3 style={{ margin: '18px 0 4px', fontSize: 17 }}>{POLICY_TITLE}</h3>
+      <p className="small" style={{ fontWeight: 600, margin: '0 0 6px' }}>{POLICY_INTRO}</p>
+      {POLICY.map((c) => (
+        <section key={c.title}>
+          <h4>{c.title}</h4>
+          <ul>{c.points.map((p) => <li key={p}>{p}</li>)}</ul>
+        </section>
+      ))}
     </div>
   );
 }
@@ -67,7 +84,7 @@ export function SignaturePad({ onChange }: { onChange: (png: string | null) => v
 }
 
 /** Open the signed contract as a clean page and print it (or "Save as PDF" on the phone). */
-export function printSignedContract(c: DriverContract) {
+export function printSignedContract(c: DriverContract, extra?: { rica_phone?: string | null; operating_licence_no?: string | null; operating_licence_expiry?: string | null }) {
   const esc = (s: string) => s.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]!));
   const signed = new Date(c.signed_at).toLocaleString('en-ZA', { dateStyle: 'long', timeStyle: 'short', timeZone: 'Africa/Johannesburg' });
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>${esc(CONTRACT_TITLE)} - ${esc(c.signed_name)}</title>
@@ -78,7 +95,10 @@ h1{font-size:22px;margin:0}h2{font-size:15px;margin:18px 0 4px}ul{margin:0;paddi
 <button onclick="print()" style="float:right;padding:8px 14px;border-radius:999px;border:0;background:#1F5A43;color:#fff;font-weight:700">Print / Save as PDF</button>
 <h1>${esc(CONTRACT_TITLE)}</h1><p class="muted">Version ${esc(c.version)}</p><p>${esc(CONTRACT_INTRO)}</p>
 ${CONTRACT.map((x, i) => `<h2>${i + 1}. ${esc(x.title)}</h2><ul>${x.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`).join('')}
-<div class="sign"><b>Signed electronically by the driver</b><br>Name: ${esc(c.signed_name)}${c.id_number ? `<br>ID number: ${esc(c.id_number)}` : ''}<br>Date: ${esc(signed)}<br>
+<h1 style="font-size:18px;margin-top:26px">${esc(POLICY_TITLE)}</h1><p>${esc(POLICY_INTRO)}</p>
+${POLICY.map((x) => `<h2>${esc(x.title)}</h2><ul>${x.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>`).join('')}
+<div class="sign"><b>Signed electronically by the driver</b><br>Name: ${esc(c.signed_name)}${c.id_number ? `<br>ID number: ${esc(c.id_number)}` : ''}<br>Date: ${esc(signed)}
+${extra?.rica_phone ? `<br>RICA-registered cellphone: ${esc(extra.rica_phone)}` : ''}${extra?.operating_licence_no ? `<br>Operating licence: ${esc(extra.operating_licence_no)}${extra.operating_licence_expiry ? ` (expires ${esc(extra.operating_licence_expiry)})` : ''}` : ''}<br>
 <img src="${c.signature}" alt="Signature"><p class="muted" style="font-size:12px">Signed in the Umdriveni driver app. Record ${esc(c.id)}.</p></div></body></html>`;
   const w = window.open('', '_blank');
   if (!w) return false;
@@ -92,9 +112,12 @@ ${CONTRACT.map((x, i) => `<h2>${i + 1}. ${esc(x.title)}</h2><ul>${x.points.map((
  */
 export function SignedContract({ driverId, name, onSign }: { driverId: string; name: string; onSign?: () => void }) {
   const [c, setC] = useState<DriverContract | null | undefined>(undefined);
+  const [extra, setExtra] = useState<{ rica_phone: string | null; operating_licence_no: string | null; operating_licence_expiry: string | null } | null>(null);
   useEffect(() => {
     supabase().from('driver_contracts').select('*').eq('driver_id', driverId).order('signed_at', { ascending: false }).limit(1)
       .then(({ data }) => setC((data as DriverContract[] | null)?.[0] ?? null));
+    supabase().from('profiles').select('rica_phone,operating_licence_no,operating_licence_expiry').eq('id', driverId).maybeSingle()
+      .then(({ data }) => setExtra(data as typeof extra));
   }, [driverId]);
   if (c === undefined) return <p className="muted small">Loading…</p>;
   return (
@@ -103,8 +126,9 @@ export function SignedContract({ driverId, name, onSign }: { driverId: string; n
         <div className="signed-box">
           <div className="row between wrap" style={{ gap: 8 }}>
             <div><span className="pill green">Signed ✓</span><div className="small" style={{ marginTop: 6 }}><b>{c.signed_name}</b>{c.id_number ? ` · ID ${c.id_number}` : ''}</div>
-              <div className="tiny muted">{new Date(c.signed_at).toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short' })} · version {c.version}{c.version !== CONTRACT_VERSION ? ' (a newer version is waiting to be signed)' : ''}</div></div>
-            <button className="btn sm ghost" onClick={() => printSignedContract(c)}>Download / print</button>
+              <div className="tiny muted">{new Date(c.signed_at).toLocaleString('en-ZA', { dateStyle: 'medium', timeStyle: 'short' })} · version {c.version}{c.version !== CONTRACT_VERSION ? ' (a newer version is waiting to be signed)' : ''}</div>
+              {extra?.rica_phone && <div className="tiny muted">RICA cellphone {extra.rica_phone}{extra.operating_licence_no ? ` · operating licence ${extra.operating_licence_no}${extra.operating_licence_expiry ? ` (expires ${extra.operating_licence_expiry})` : ''}` : ' · operating licence not given yet'}</div>}</div>
+            <button className="btn sm ghost" onClick={() => printSignedContract(c, extra ?? undefined)}>Download / print</button>
           </div>
           <img className="sig-img" style={{ marginTop: 10 }} src={c.signature} alt={`Signature of ${c.signed_name}`} />
         </div>

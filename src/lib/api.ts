@@ -50,3 +50,19 @@ export function goToGateway(data: { redirectUrl?: string; url?: string; fields?:
   document.body.appendChild(f); f.submit();
   return true;
 }
+
+/** Upload a profile / car photo to public storage (shrunk first) and return its URL. */
+export async function uploadPhoto(userId: string, file: File, kind: string): Promise<string> {
+  const sb = supabase();
+  const blob = await shrinkImage(file);
+  const path = `drivers/${userId}/${kind}-${Date.now()}.jpg`;
+  const { error } = await sb.storage.from('umdriveni').upload(path, blob, { contentType: 'image/jpeg', upsert: false });
+  if (error) throw error;
+  return sb.storage.from('umdriveni').getPublicUrl(path).data.publicUrl;
+}
+
+/** The oldest birthday allowed for someone `years` old today (for date inputs). */
+export const adultMaxDate = (years: number, today = new Date()) => {
+  const d = new Date(today); d.setFullYear(d.getFullYear() - years);
+  return d.toISOString().slice(0, 10);
+};

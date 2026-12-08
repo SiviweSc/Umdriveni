@@ -1,23 +1,28 @@
-// Umdriveni service worker: keeps the app shell on the phone so it opens instantly,
-// and shows ride notifications even when the app is closed.
-const CACHE = 'umdriveni-v34';
-const SHELL = ['./', 'index.html', 'styles-1.css', 'styles-2.css', 'app-1.js', 'app-2.js', 'app-3.js', 'app-4.js', 'app-5.js', 'app-6.js', 'app-7.js', 'app-8.js', 'maps-google.js', 'config.js', 'manifest.json', 'icons/icon-192.png', 'images/hero-mobile.jpg', 'favicon.svg'];
+// Umdriveni service worker: keeps the app opening fast on a poor signal, and shows ride
+// notifications (new requests, driver on the way, messages, SOS alerts) even when the app is closed.
+const CACHE = 'umdriveni-v38';
+const SHELL = ['/', '/ride', '/driver', '/manifest.json', '/icons/icon-192.png', '/images/hero-mobile.jpg', '/favicon.svg'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(SHELL.map((u) => c.add(u).catch(() => {})))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
+  // also clears the old classic-app cache (umdriveni-v1…v37)
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Supabase, maps etc. go straight to network
+  if (e.request.method !== 'GET' || url.origin !== location.origin) return; // Supabase, maps, payments go straight to the network
+  if (url.pathname.startsWith('/admin')) return; // the office always gets live pages
+  // network first; the cached copy only when offline
   e.respondWith(
     fetch(e.request).then((res) => {
-      const copy = res.clone();
-      caches.open(CACHE).then((c) => c.put(e.request, copy));
+      if (res.ok && (url.pathname.startsWith('/_next/static/') || SHELL.includes(url.pathname) || /\.(png|jpg|svg|ico|css|woff2?)$/.test(url.pathname))) {
+        const copy = res.clone();
+        caches.open(CACHE).then((c) => c.put(e.request, copy));
+      }
       return res;
-    }).catch(() => caches.match(e.request).then((r) => r || caches.match('index.html')))
+    }).catch(() => caches.match(e.request).then((r) => r || (e.request.mode === 'navigate' ? caches.match('/') : undefined)))
   );
 });
 
@@ -25,23 +30,24 @@ self.addEventListener('fetch', (e) => {
 self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch { d = { title: 'Umdriveni', body: e.data && e.data.text() }; }
+  const urgent = d.tag === 'new-ride' || String(d.tag || '').startsWith('sos-');
   e.waitUntil(self.registration.showNotification(d.title || 'Umdriveni', {
     body: d.body || '',
     tag: d.tag || 'umdriveni',
     renotify: true,
-    requireInteraction: d.tag === 'new-ride',
-    vibrate: [200, 100, 200, 100, 300],
-    icon: 'icons/icon-192.png',
-    badge: 'icons/icon-192.png',
-    data: { url: d.url || './' },
+    requireInteraction: urgent,
+    vibrate: String(d.tag || '').startsWith('sos-') ? [500, 200, 500, 200, 500, 200, 800] : [200, 100, 200, 100, 300],
+    icon: '/icons/icon-192.png',
+    badge: '/icons/icon-192.png',
+    data: { url: d.url || '/' },
   }));
 });
 self.addEventListener('notificationclick', (e) => {
   e.notification.close();
-  const target = new URL(e.notification.data?.url || './', self.registration.scope).href;
+  const target = new URL(e.notification.data?.url || '/', self.registration.scope).href;
   e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-    // an open Umdriveni tab: bring it forward, and open the right screen when the alert points somewhere specific (statements, invites)
-    for (const c of list) if (c.url.startsWith(self.registration.scope)) { const go = new URL(target).search && c.url !== target && 'navigate' in c; return c.focus().then((w) => (go ? (w || c).navigate(target) : w)); }
+    // an open Umdriveni tab: bring it forward and open the screen the alert points to
+    for (const c of list) if (c.url.startsWith(self.registration.scope)) { const go = c.url !== target && 'navigate' in c; return c.focus().then((w) => (go ? (w || c).navigate(target) : w)); }
     return self.clients.openWindow(target);
   }));
 });

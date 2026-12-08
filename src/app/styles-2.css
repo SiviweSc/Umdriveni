@@ -425,3 +425,69 @@ textarea.input{font:inherit;font-size:15px;resize:vertical;line-height:1.4}
 .week-card > span:first-child{font-size:24px}
 .green-t{color:var(--green)} .red-t{color:#B3261E}
 .signed-box{border:1.5px solid var(--green);background:var(--green-soft);border-radius:16px;padding:12px 14px}
+/* v35: help line + trip chat */
+.help-status{display:flex;gap:10px;align-items:flex-start;margin:12px 0;padding:12px 14px;border-radius:16px;background:var(--amber-soft)}
+.help-status.on{background:var(--green-soft)}
+.help-status .dot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:6px;background:var(--amber)}
+.help-status.on .dot{background:var(--green)}
+.sos{margin-top:14px;padding:12px 14px;border-radius:16px;background:var(--red-soft);color:#6e1f12}
+.sos .btn.sm{padding:8px 12px;font-size:13px}
+.chat-btn{position:relative}
+.chat-btn .badge{position:absolute;top:-4px;right:-4px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:var(--red);color:#fff;font-size:11px;font-weight:800;display:grid;place-items:center}
+.menu.chat{display:flex;flex-direction:column;max-height:86vh}
+.chat-list{flex:1;min-height:180px;max-height:52vh;overflow:auto;display:flex;flex-direction:column;gap:6px;margin:12px 0 8px;padding:4px 2px}
+.bubble{align-self:flex-start;max-width:80%;padding:8px 12px 6px;border-radius:16px 16px 16px 4px;background:var(--paper);border:1px solid var(--line-2);font-size:14.5px;line-height:1.35;white-space:pre-wrap;word-break:break-word}
+.bubble.me{align-self:flex-end;background:var(--green);color:#fff;border-color:var(--green);border-radius:16px 16px 4px 16px}
+.bubble span{display:block;font-size:10.5px;opacity:.65;margin-top:2px;text-align:right}
+.chat-quick{display:flex;gap:6px;overflow-x:auto;padding-bottom:6px}
+.chat-quick .chip{flex:none;white-space:nowrap}
+.chat-send{display:flex;gap:8px;margin-top:6px}
+.chat-send .input{flex:1}
+.policy h4{font-size:14.5px;margin:10px 0 3px}
+.chat-quick .chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:7px 12px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit}
+.policy h4{font-size:14.5px;margin:10px 0 3px}
+/* v35: driver notices + compliance */
+.case-banner{display:flex;gap:10px;align-items:center;width:100%;margin-top:10px;padding:12px 14px;border-radius:16px;border:1.5px solid #F0D39A;background:#FFF6E5;color:#5c3d00;text-align:left;cursor:pointer;font:inherit}
+.case-banner.sus{border-color:#E8B4AE;background:var(--red-soft);color:#6e1f12}
+.case-banner .grow{display:flex;flex-direction:column;gap:2px}
+.case-hero{margin:12px 0;padding:14px;border-radius:16px;background:#FFF6E5;border:1.5px solid #F0D39A}
+.case-hero.sus{background:var(--red-soft);border-color:#E8B4AE}
+.report{border:1.5px solid var(--line-2);border-radius:16px;padding:12px 14px;background:var(--card)}
+.report.late{border-color:#E8B4AE;background:#FDF4F2}
+.chip-toggle{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);border-radius:999px;padding:7px 12px;font-weight:700;font-size:13px;cursor:pointer;background:#fff}
+.chip-toggle input{display:none}
+.chip-toggle.on{background:var(--green);border-color:var(--green);color:#fff}
+.report-text{white-space:pre-wrap;font:12.5px/1.45 ui-monospace,Menlo,monospace;background:var(--paper);border:1px solid var(--line-2);border-radius:12px;padding:10px;margin:8px 0 0;max-height:300px;overflow:auto}
+.doc-page{max-width:760px;margin:0 auto;padding:28px 20px 60px}
+.doc-page h1{font-size:30px;letter-spacing:-.02em;margin:6px 0 4px}
+@media print{.doc-page{padding:0}}
+/* v37 driver: today's earnings chip + own car marker */
+.earn-chip{background:#14241d;color:#fff;border:0;border-radius:999px;padding:8px 22px;box-shadow:var(--shadow);display:flex;flex-direction:column;align-items:center;line-height:1.15;cursor:pointer;font:inherit;min-width:132px}
+.earn-chip b{font-size:19px;font-weight:800;letter-spacing:-.01em}.earn-chip span{font-size:12px;opacity:.8}
+.car-icon.me{width:44px!important;height:44px!important;position:relative;overflow:visible;display:flex!important;align-items:center;justify-content:center}
+.car-icon.me svg{width:22px;height:22px;position:relative;display:block;margin:0}
+.car-icon.me .pulse{position:absolute;inset:-3px;border-radius:50%;background:rgba(31,90,67,.35);animation:mepulse 2s ease-out infinite}
+@keyframes mepulse{0%{transform:scale(1);opacity:.8}100%{transform:scale(2.4);opacity:0}}
+/* v38 SOS / panic button */
+.sos-btn{position:absolute;right:16px;top:calc(var(--safe-t,0px) + 86px);z-index:600;width:56px;height:56px;border-radius:50%;border:3px solid #fff;background:#C62828;color:#fff;font-weight:900;font-size:15px;letter-spacing:.04em;box-shadow:0 6px 18px rgba(198,40,40,.45);cursor:pointer;animation:sospulse 2.4s ease-in-out infinite}
+.sos-btn:active{transform:scale(.94)}
+@keyframes sospulse{0%,100%{box-shadow:0 6px 18px rgba(198,40,40,.45),0 0 0 0 rgba(198,40,40,.35)}50%{box-shadow:0 6px 18px rgba(198,40,40,.45),0 0 0 10px rgba(198,40,40,0)}}
+.sos-overlay{background:rgba(120,10,10,.55);z-index:3000}
+.sos-sheet{text-align:center}
+.sos-sheet h3{font-size:21px;margin:10px 0 6px}
+.sos-sheet p{margin:0 0 14px}
+.sos-count{width:96px;height:96px;margin:6px auto 0;border-radius:50%;background:#C62828;color:#fff;font-size:48px;font-weight:900;display:grid;place-items:center;box-shadow:0 0 0 10px rgba(198,40,40,.15)}
+.sos-count.small-tick{font-size:40px}
+.btn.big{padding:19px 22px;font-size:18px}
+.btn.red{background:#C62828;border-color:#C62828;color:#fff}
+.sos-nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.sos-nums .btn{flex-direction:column;gap:2px;padding:12px 6px;font-size:12px;line-height:1.2}
+.sos-nums .btn b{font-size:17px}
+.sos-row{display:flex;align-items:center;gap:12px;width:100%;padding:14px;border-radius:16px;background:#FDECEA;border:1px solid #F3C1BB;color:#8E1B1B;font-weight:800;cursor:pointer;font:inherit;text-align:left}
+.sos-row .sos-dot{width:40px;height:40px;border-radius:50%;background:#C62828;color:#fff;display:grid;place-items:center;font-size:12px;font-weight:900;flex:none}
+/* admin */
+.sos-banner{position:sticky;top:0;z-index:50;background:#C62828;color:#fff;padding:12px 18px;display:flex;align-items:center;gap:12px;font-weight:800;animation:sosflash 1s steps(2) infinite}
+.sos-banner a{color:#fff;text-decoration:underline}
+@keyframes sosflash{50%{background:#8E1B1B}}
+.navbadge{background:#C62828;color:#fff;border-radius:999px;font-size:11px;padding:1px 7px;margin-left:6px;font-weight:800}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

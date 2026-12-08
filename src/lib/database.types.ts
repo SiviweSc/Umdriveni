@@ -23,6 +23,13 @@ export interface Profile {
   referred_by: string | null;
   contract_version: string | null;
   contract_signed_at: string | null;
+  operating_licence_no?: string | null;
+  operating_licence_expiry?: string | null;
+  rica_phone?: string | null;
+  rica_confirmed_at?: string | null;
+  /** suspended from driving while a notice is open (see driver_cases) */
+  suspended?: boolean;
+  removed_at?: string | null;
 }
 
 export interface Region {
@@ -56,6 +63,10 @@ export interface Settings {
   contract_version: string;
   /** drivers must have signed the current contract to go online */
   contract_required: boolean;
+  help_open?: string;
+  help_close?: string;
+  help_days?: number[];
+  help_note?: string | null;
 }
 
 export interface Ride {
@@ -99,6 +110,19 @@ export interface Ride {
   cancel_reason: string | null;
   requested_at: string;
   completed_at: string | null;
+  pickup_lat: number;
+  pickup_lng: number;
+  dropoff_lat: number;
+  dropoff_lng: number;
+  est_duration_min?: number | null;
+  passengers?: number | null;
+  for_name?: string | null;
+  for_phone?: string | null;
+  share_token?: string | null;
+  pay_status?: string | null;
+  paid_at?: string | null;
+  cancelled_at?: string | null;
+  accepted_at?: string | null;
 }
 
 export interface DriverStatus {

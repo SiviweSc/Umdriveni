@@ -1,7 +1,7 @@
 # Umdriveni
 
-> **From v27 this is a Next.js 16 + TypeScript project.** The rider and driver app still runs from
-> `public/` (index.html + app-1…7.js) while screens are rebuilt one at a time in `src/app`.
+> **Since v38 Umdriveni is 100% Next.js 16 + TypeScript.** The classic app (public/index.html + app-1…8.js) is retired;
+> `public/` only holds static files (icons, images, `sw.js`, the legal pages and `config.js` for delete-account.html).
 > Deploy on Vercel as a **Next.js** project (`vercel.json` sets this). Locally: `npm ci`, then
 > `npm run dev` (http://localhost:3000), `npm test`, `npm run typecheck`, `npm run build`.
 
@@ -276,3 +276,61 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
   until the owner switches on "Require a signed contract".
 - **Invite poster:** `public/images/promos/invite-friends.jpg`, a one-time pop-up for riders (promos.min_app = 34, `next_popup_v`), with an
   "Invite friends now" button that opens the invite screen. Shown once per rider; after closing it stays under Zi Kipani only.
+
+## v35 — help line, trip chat, driver service agreement, suspension policy, regulator reports
+- **Help line:** WhatsApp Business 064 530 9892 takes messages 24/7; `settings.help_open/help_close/help_days/help_note` are the hours someone
+  answers (Rates & settings → Help line hours). Rider menu and driver home → "Help & support": answering-now status, WhatsApp, call,
+  safety report, lost property, 10111 / 10177 / 112. (`public/app-8.js` helpStatus/openHelp, `src/lib/help.ts`, `src/components/driver/Support.tsx`.)
+- **Trip chat:** `messages` table + `send_message` / `read_messages`. Only the trip's rider and driver (and the office) can read it; open during the
+  trip and 2 hours after (lost property). Push notification + in-app toast + unread badge. Office reads it from Rides → 💬.
+- **Driver Service Agreement** (`src/lib/contract.ts`, version 2026-12-08) with **Schedule A: Suspension & Removal Policy**: operating licence
+  conditions, RICA, reporting terminations within 24 hours (to the licensing regulatory entity, copy NPTR), 14 days to fix before removal.
+  Signed with `sign_agreement` (also records RICA cellphone + operating licence). Public copy at /driver-agreement.
+- **Notices** (`driver_cases`): admin driver profile → Send a notice (fix-it, suspension, serious safety). Driver sees it, can reply, gets daily
+  reminders (pg_cron `umdriveni-case-reminders`, 08:00). Fixed / withdrawn / removed (removal only after 14 days, except serious safety).
+- **Regulator reports** (`regulator_reports`, due 24 h): created automatically on suspension, reinstatement and removal. Admin → Driver compliance:
+  email the regulator (pre-filled), copy, mark sent; open notices; each driver's operating licence / RICA / agreement status; regulator contacts.
+- Live migrations: help_chat_cases_a, help_chat_cases_b, sign_agreement_advances_version (file: supabase/migrations/20261208_help_chat_cases.sql).
+
+## v36 — rider Help centre: self-service before an agent
+- Menu → **Help** (no phone number up front). Choose a trip (last 3, "See all trips") or browse topics
+  (Account, Payments/wallet/change, Invites & promo codes, Booking).
+- Trip help shows the trip card (route, driver, car + plate, fare, payment, rating, trip ref) and trip-specific answers:
+  lost item → **Message your driver** in-app; fare → fixed-fare breakdown; payment → card/cash/change explanation; feedback → stars + comment
+  (`rate_ride`, ≤2★ opens a feedback case); cancelled trips → reason, not-charged explanation.
+- Every answer ends "Did this sort it out?" — only **No, I still need help** opens *Talk to the office*: hours status, "Tell us what happened"
+  (required), then WhatsApp with topic, trip ref, route, fare and payment prefilled.
+- **Safety is never gated**: emergency numbers + direct WhatsApp/call to the office from Help home and every trip.
+- Live migration `chat_lost_item_24h`: rider↔driver chat now stays open 24 h after a completed trip (2 h after a cancelled one).
+
+## v37 — driver earnings chip + map follow; rider app on Next.js (stage 1)
+- **Driver** (`/driver`): the top centre chip shows **today's earnings** ("R162.30 · Today · 3 trips"); tap it for today's statement.
+  The map zooms in to street level (17) on the driver's own car (bigger, pulsing marker) and keeps following them, centred in the part of
+  the map the bottom sheet doesn't cover. Dragging the map stops following; the ⌖ button turns it back on.
+- **Rider app at `/ride`** (Next.js + TypeScript), side by side with the classic one at `/` — riders are **not** sent there yet, so it can be
+  tested first. Covers: my location (best-of-several GPS fixes, rough fix → move the pin), search (frequent / recent / popular / our places /
+  OpenStreetMap / online), choose on the map with the centre pin, one town per trip, fixed fare (town → pickup → destination), note for the
+  driver, someone else riding, passengers, cash or card, wallet, invite reward or promo code (one discount per trip), slide to accept,
+  live trip (realtime + 8 s safety net, driver on the map, ETA, call, chat with unread badge, PayFast Onsite / Yoco card payment, switch to
+  cash, share trip, cancel with a reason), arrived (rate + comment, lost-item chat for 24 h, change to confirm), My trips, Wallet,
+  Invite friends and the self-service Help centre.
+- Still in the classic app (the rider app links there): sign up / sign in, terms, profile photo and **My profile**, Zi Kipani posters,
+  the outside-the-area welcome and map place icons. `/?next=ride` sends a rider back to `/ride` once they're signed in.
+- New shared code: `src/lib/rider.ts` (pure, unit-tested in `rider.test.ts`), `src/lib/places.ts` (routing, places, search, GPS),
+  `src/lib/pay.ts` (card gateway), `src/components/rider/*`. `ChatSheet` now takes `role="rider"`.
+- **Next step**: move sign-in / sign-up, terms, profile and posters to Next.js, then send riders from `/` to `/ride` and retire the classic app.
+
+## v38 — whole app on Next.js, classic app retired, SOS / panic button
+- **Routes**: `/` welcome, sign in / register (invite codes), forgot / new password, rider terms + photo, shared live trips (`/?trip=`);
+  then riders → `/ride`, drivers → `/driver`, office and partners → `/admin`. `/apply` (apply to drive), `/partner` (partner sign-up).
+  Old links still work: `?ref`, `?promo`, `?invite=1`, `?pay=…&ride=…` (card returns), `?alerts=1`, `?view=rider`, `?apply`, `?partner`.
+- **Rider app** now also has My profile (photo, name, phone, password, delete account), Zi Kipani posters + the once-only pop-up,
+  shop / clinic / school icons on the map, Install app, Apply to drive.
+- **SOS** (`src/components/Sos.tsx`, regulation 16(1)(m)): red SOS button on the driver map (always) and the rider map during a trip,
+  plus in the menu and Help → Safety. Tap → 3-second countdown (Cancel, I'm safe / Call now) → the phone calls **10111**, and
+  `raise_sos()` records who, which trip and where (`sos_alerts`) and pushes every admin and the area's partner. The phone keeps sending
+  its position (`update_sos_location`) while the screen is open; extra buttons for 10177, 112, WhatsApp the office, send location to family.
+  **Admin → SOS alerts** (`/admin/sos`): open alerts with map, call / WhatsApp the person, call the other party, Google Maps,
+  Mark dealt with (`resolve_sos`). While any alert is open, every admin page shows a flashing banner and rings every 4 seconds.
+- `sw.js` v38: network-first, offline fallback, no classic files; SOS notifications vibrate hard and stay on screen.
+- Live migrations: `sos_alerts` (table, RLS, raise_sos, update_sos_location, resolve_sos, realtime).

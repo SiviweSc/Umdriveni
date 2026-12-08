@@ -9,6 +9,7 @@ import { money, money2, when } from '@/lib/money';
 import { initials, licenceState, sizeText, waLink } from '@/lib/util';
 import type { DriverContract, DriverProfile, DriverStatus, Ride, Vehicle } from '@/lib/database.types';
 import { SignedContract } from '@/components/Contract';
+import { DriverCases } from '@/components/DriverCases';
 import { FeedbackItem, RatingBars, avg } from '@/components/Feedback';
 import { useToast } from '@/components/Toast';
 import { ErrorNote, Loading, STATUS_PILL, Stat } from '@/components/ui';
@@ -76,7 +77,11 @@ export default function DriverProfilePage() {
             <div className="small muted">{a.regionName(d.region)} · driver since {new Date(d.created_at).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', year: 'numeric' })}</div>
             <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>
               {!d.is_active ? <span className="pill red">Suspended</span> : data.status?.online ? <span className="pill green"><span className="dot" />Online</span> : <span className="pill">Offline</span>}
-              {d.contract_version ? <span className="pill green">Contract signed</span> : <span className="pill amber">Contract not signed</span>}
+              {d.contract_version ? <span className="pill green">Agreement signed</span> : <span className="pill amber">Agreement not signed</span>}
+              {d.suspended && <span className="pill red">Suspended from driving</span>}
+              {d.removed_at && <span className="pill red">Removed {new Date(d.removed_at).toLocaleDateString('en-ZA')}</span>}
+              {d.operating_licence_no ? <span className="pill green">Operating licence {d.operating_licence_no}</span> : <span className="pill red">No operating licence on file</span>}
+              {d.rica_confirmed_at ? <span className="pill green">RICA confirmed ({d.rica_phone})</span> : <span className="pill amber">RICA not confirmed</span>}
               {lic.tone ? <span className={`pill ${lic.tone}`}>Licence: {lic.text}</span> : <span className="pill">Licence: {lic.text}</span>}
             </div>
           </div>
@@ -97,6 +102,8 @@ export default function DriverProfilePage() {
         <Stat label="Needs attention" value={open.length} />
       </div>
 
+      <DriverCases driverId={d.id} driverName={d.full_name} />
+
       <div className="grid2" style={{ alignItems: 'start' }}>
         <div className="panel">
           <h3>What riders say {open.length > 0 && <span className="pill red">{open.length} to check</span>}</h3>
@@ -112,7 +119,9 @@ export default function DriverProfilePage() {
           <div className="panel"><h3>Car</h3>
             {car ? <div className="row" style={{ gap: 12 }}>{car.photo_url && <img className="car-thumb" src={car.photo_url} alt="" />}<div><span className="plate">{car.plate}</span><div className="small">{car.color} {car.make} {car.model} · {sizeText(car)}</div>{!car.is_active && <span className="pill red">Off the road</span>}</div></div>
               : <p className="muted small">No car added yet.</p>}
-            <div className="kv" style={{ marginTop: 10 }}><span>Licence</span><b>{d.license_path ? <button className="link small" onClick={() => openPrivateFile('umdriveni-docs', d.license_path!).catch((e) => toast(errorText(e), true))}>View licence</button> : 'Not uploaded'} · expires {d.license_expiry ?? '—'}</b></div>
+            <div className="kv" style={{ marginTop: 10 }}><span>E-hailing operating licence</span><b>{d.operating_licence_no ? `${d.operating_licence_no}${d.operating_licence_expiry ? ` · expires ${d.operating_licence_expiry}` : ''}` : 'Not given yet'}</b></div>
+            <div className="kv"><span>RICA cellphone</span><b>{d.rica_phone ?? '—'}{d.rica_confirmed_at ? ` · confirmed ${new Date(d.rica_confirmed_at).toLocaleDateString('en-ZA')}` : ''}</b></div>
+            <div className="kv"><span>Licence</span><b>{d.license_path ? <button className="link small" onClick={() => openPrivateFile('umdriveni-docs', d.license_path!).catch((e) => toast(errorText(e), true))}>View licence</button> : 'Not uploaded'} · expires {d.license_expiry ?? '—'}</b></div>
           </div>
 
           <div className="panel"><h3>Driver contract</h3>

@@ -1,7 +1,7 @@
 import type { NextConfig } from 'next';
 
-// The rider and driver app (public/index.html + app-*.js) keeps running as-is while each screen is
-// rebuilt in Next.js. New screens live under src/app; everything else falls through to the old app.
+// Umdriveni is fully Next.js since v38: / (welcome, sign in, shared trips), /ride, /driver, /admin, /apply, /partner.
+// public/ only holds static files (icons, images, the service worker, the legal pages).
 const securityHeaders = [
   { key: 'X-Content-Type-Options', value: 'nosniff' },
   { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
@@ -13,17 +13,6 @@ const securityHeaders = [
 const config: NextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
-  async rewrites() {
-    return {
-      beforeFiles: [
-        { source: '/', destination: '/index.html' },
-        { source: '/apply', destination: '/index.html' },
-        { source: '/partner', destination: '/index.html' },
-      ],
-      afterFiles: [],
-      fallback: [],
-    };
-  },
   async headers() {
     return [
       { source: '/:path*', headers: securityHeaders },

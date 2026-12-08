@@ -7,13 +7,14 @@ import { enableNotifications, isIOS, keepAwake, memory, notificationsOn, pushSup
 import { cashKept, money, money2, when } from '@/lib/money';
 import { distKm, sizeText } from '@/lib/util';
 import type { DriverProfile, Region, Vehicle } from '@/lib/database.types';
+import { SosButton, SosSheet } from '@/components/Sos';
 import { LeafletMap, carIcon, pinIcon, type LeafletNS } from '@/components/LeafletMap';
-import { Mark } from '@/components/Mark';
 import { useToast } from '@/components/Toast';
 import { CarStep, ProfileStep } from './Setup';
 import { BadgeLine, RateRider, TripView, type Badge, type Party, type TripRide } from './Trip';
 import { SignedContract } from '@/components/Contract';
 import { DriverStatements } from './Statements';
+import { CaseSheet, ChatSheet, HelpSheet, daysLeft, useTripChat, type DriverCase } from './Support';
 import { isSunday, saDate } from '@/lib/statements';
 
 type Earnings = { todayTrips: number; today: number; todayCash: number; todayChange: number; week: number; weekTrips: number };
@@ -27,6 +28,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   const [me, setMe] = useState<Pt | null>(null);
   const [gpsError, setGpsError] = useState(false);
   const [trip, setTrip] = useState<TripRide | null>(null);
+  const [sosOpen, setSosOpen] = useState(false);
   const [party, setParty] = useState<Party | null>(null);
   const [open, setOpen] = useState<TripRide[]>([]);
   const [badges, setBadges] = useState<Record<string, Badge>>({});
@@ -39,6 +41,15 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   const [notif, setNotif] = useState(true);
   const [accepting, setAccepting] = useState<string | null>(null);
   const [showContract, setShowContract] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
+  const [cases, setCases] = useState<DriverCase[]>([]);
+  const [caseOpen, setCaseOpen] = useState<string | null>(() => {
+    if (typeof location === 'undefined') return null;
+    const v = new URLSearchParams(location.search).get('case');
+    if (v) history.replaceState(null, '', location.pathname);
+    return v;
+  });
   // a statement push opens /driver?statement=day|week
   const [statement, setStatement] = useState<'day' | 'week' | null>(() => {
     if (typeof location === 'undefined') return null;
@@ -49,6 +60,23 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
 
   const meRef = useRef<Pt | null>(null), onlineRef = useRef(false), lastSent = useRef(0), openIds = useRef<Set<string>>(new Set()), loadedOnce = useRef(false);
   const mapRef = useRef<{ map: Leaflet.Map; L: LeafletNS; layer: Leaflet.LayerGroup; me?: Leaflet.Marker } | null>(null);
+  /** Follow the driver on the map until they drag it; the "my location" button turns following back on. */
+  const followRef = useRef(true);
+  const tripRef = useRef(false);
+  /** Centre the map on the driver in the part of the map the bottom sheet doesn't cover. */
+  const focusMe = useCallback((zoom?: number, animate = true) => {
+    const h = mapRef.current, p = meRef.current;
+    if (!h || !p) return;
+    const z = zoom ?? Math.max(h.map.getZoom(), 16);
+    const box = h.map.getContainer().getBoundingClientRect();
+    const sheetTop = document.querySelector('.sheet')?.getBoundingClientRect().top ?? box.bottom;
+    const visibleBottom = Math.max(box.top + box.height * 0.35, Math.min(sheetTop, box.bottom)) - box.top;
+    const top = 76; // the round buttons and earnings chip
+    const targetY = top + (visibleBottom - top) / 2;
+    const pt = h.map.project([p.lat, p.lng], z).add([0, box.height / 2 - targetY]);
+    h.map.setView(h.map.unproject(pt, z), z, { animate });
+  }, []);
+  useEffect(() => { tripRef.current = !!trip; if (!trip) { followRef.current = true; focusMe(); } }, [trip, focusMe]);
   onlineRef.current = online;
   const area = regions.find((r) => r.id === profile.region) ?? regions[0];
   const sb = supabase();
@@ -117,11 +145,14 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
       meRef.current = p; setMe(p); setGpsError(false);
       const h = mapRef.current;
-      if (h) { if (!h.me) { h.me = h.L.marker([p.lat, p.lng], { icon: carIcon(h.L) }).addTo(h.map); h.map.setView([p.lat, p.lng], 15); } else h.me.setLatLng([p.lat, p.lng]); }
+      if (h) {
+        if (!h.me) { h.me = h.L.marker([p.lat, p.lng], { icon: carIcon(h.L, true), zIndexOffset: 1000 }).addTo(h.map); focusMe(17, false); }
+        else { h.me.setLatLng([p.lat, p.lng]); if (followRef.current && !tripRef.current) focusMe(); }
+      }
       sendLocation();
     }, () => setGpsError(true), { enableHighAccuracy: true, maximumAge: 5000 });
     return () => navigator.geolocation.clearWatch(id);
-  }, [sendLocation]);
+  }, [sendLocation, focusMe]);
 
   // keep the screen on while online; let it sleep when offline
   useEffect(() => {
@@ -147,6 +178,24 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     const iv = setInterval(() => { loadOpen(); loadTrip(); sendLocation(true); }, 15000);
     return () => { sb.removeChannel(ch); clearInterval(iv); };
   }, [sb, loadOpen, loadTrip, sendLocation, toast]);
+
+  // ---------- notices from the office (live)
+  const loadCases = useCallback(async () => {
+    const { data } = await sb.from('driver_cases').select('*').eq('driver_id', profile.id).order('opened_at', { ascending: false }).limit(20);
+    setCases((data as DriverCase[]) ?? []);
+    const { data: p } = await sb.from('profiles').select('suspended').eq('id', profile.id).maybeSingle();
+    if (p) setProfile((x) => ({ ...x, suspended: !!p.suspended }));
+  }, [sb, profile.id]);
+  useEffect(() => {
+    loadCases();
+    const ch = sb.channel('my-cases').on('postgres_changes', { event: '*', schema: 'public', table: 'driver_cases', filter: `driver_id=eq.${profile.id}` }, () => loadCases()).subscribe();
+    return () => { sb.removeChannel(ch); };
+  }, [sb, profile.id, loadCases]);
+  const openCases = cases.filter((c) => c.status === 'open');
+  const caseShown = cases.find((c) => c.id === caseOpen) ?? null;
+
+  // ---------- trip chat with the rider
+  const chat = useTripChat(trip?.driver_id ? trip.id : null, profile.id, (m) => { if (!chatOpen) { beep(); toast('💬 Rider: ' + m.body.slice(0, 80)); } });
 
   // ---------- map pins
   useEffect(() => {
@@ -184,7 +233,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   else if (!profile.onboarded && !profileSaved) body = <ProfileStep profile={profile} onDone={(p) => { setProfile({ ...profile, ...p }); setProfileSaved(true); }} />;
   else if (!vehicle || editCar || !profile.onboarded) body = <CarStep profile={profile} vehicle={vehicle} onboarding={!profile.onboarded} onCancel={() => setEditCar(false)} onDone={(v) => { setVehicle(v); setEditCar(false); setProfile({ ...profile, onboarded: true }); loadOpen(); }} />;
   else if (!vehicle.is_active) body = <><h2>Hi {first}</h2><div className="notice" style={{ marginTop: 14 }}>Your car ({vehicle.plate}) has been taken off the road by the Umdriveni office. Contact them to get back on the road.</div></>;
-  else if (trip) body = <TripView ride={trip} party={party} badge={badges[trip.id]} onChange={(r) => { setTrip(r); if (!r) { loadOpen(); loadEarnings(); } }} onRate={(rideId, name, noShow) => setRate({ rideId, name, noShow })} />;
+  else if (trip) body = <TripView ride={trip} party={party} badge={badges[trip.id]} unread={chatOpen ? 0 : chat.unread} onChat={() => { setChatOpen(true); chat.clear(); }}
+    onChange={(r) => { setTrip(r); if (!r) { loadOpen(); loadEarnings(); } }} onRate={(rideId, name, noShow) => setRate({ rideId, name, noShow })} />;
   else {
     const owe = earn ? earn.todayCash - earn.today : 0;
     body = (
@@ -193,7 +243,14 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
         <p className="muted small">{vehicle.color} {vehicle.make} {vehicle.model} · {sizeText(vehicle)} · <button className="link small" onClick={() => setEditCar(true)}>Edit car</button></p>
         {!notif && <div className="notify-card" style={{ marginTop: 10 }}><span className="ic">🔔</span><div className="grow"><b>Turn on notifications</b><div className="small">Get an alert for every new ride request, even when the app is closed.</div></div><button className="btn sm" onClick={turnOnNotifications}>Allow</button></div>}
         {gpsError && <div className="notice err" style={{ marginTop: 10 }}>Turn on your phone&apos;s location so riders can find you.</div>}
-        <button className={`big-toggle ${online ? 'on' : 'off'}`} style={{ marginTop: 12 }} onClick={toggle}>{online ? 'Go offline' : 'Go online'}</button>
+        {openCases.map((c) => (
+          <button key={c.id} className={`case-banner ${c.suspended ? 'sus' : ''}`} onClick={() => setCaseOpen(c.id)}>
+            <span>⚠️</span><span className="grow"><b>{c.suspended ? 'Suspended: ' : 'Notice: '}{c.title}</b><span className="tiny">{daysLeft(c)} day{daysLeft(c) === 1 ? '' : 's'} left to fix it · tap for details</span></span><span>›</span>
+          </button>
+        ))}
+        {profile.suspended && !online
+          ? <button className="big-toggle off" style={{ marginTop: 12, opacity: 0.55 }} onClick={() => openCases[0] ? setCaseOpen(openCases[0].id) : setShowHelp(true)}>Suspended: can&apos;t go online</button>
+          : <button className={`big-toggle ${online ? 'on' : 'off'}`} style={{ marginTop: 12 }} onClick={toggle}>{online ? 'Go offline' : 'Go online'}</button>}
         {online && <p className="tiny muted" style={{ marginTop: 6, textAlign: 'center' }}>You stay online if you close the app. Your screen stays on while it&apos;s open.</p>}
         <div className="grid2" style={{ marginTop: 14 }}>
           <div className="stat"><div className="tiny muted">Today ({earn?.todayTrips ?? 0} trips)</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.today)}</div></div>
@@ -203,6 +260,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
         {isSunday(saDate()) && !!earn?.weekTrips && <button className="week-card" onClick={() => setStatement('week')}><span>🗓️</span><span className="grow"><b>Your week is done</b><span className="tiny">See your weekly recap and what&apos;s due</span></span><span>›</span></button>}
         <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
           <button className="btn sm ghost" onClick={() => setStatement('day')}>My statements</button>
+          <button className="btn sm ghost" onClick={() => setShowHelp(true)}>Help &amp; support</button>
           <button className="btn sm ghost" onClick={() => setShowContract(true)}>{profile.contract_version ? 'My signed contract' : 'Read the driver contract'}</button>
         </div>
         {!profile.contract_version && onSignContract && <div className="notice" style={{ marginTop: 10 }}><b>Please sign your driver contract.</b> It only takes a minute. <button className="link small" onClick={onSignContract}>Sign now</button></div>}
@@ -233,13 +291,20 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       <div className="float-top">
         <button className="circle" aria-label="Sign out" title="Sign out" onClick={() => confirm('Sign out of Umdriveni on this phone? You will go offline.') && sb.rpc('set_driver_status', { p_online: false }).then(signOutEverywhere)}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg></button>
-        <div className="title-chip"><Mark small />Driver</div>
-        <button className="circle" aria-label="My location" onClick={() => me && mapRef.current?.map.setView([me.lat, me.lng], 16)}>
+        <button className="earn-chip" onClick={() => setStatement('day')} aria-label="Today's earnings, open my statement">
+          <b>{money2(earn?.today ?? 0)}</b><span>Today{earn?.todayTrips ? ` · ${earn.todayTrips} trip${earn.todayTrips === 1 ? '' : 's'}` : ''}</span></button>
+        <button className="circle" aria-label="My location" onClick={() => { followRef.current = true; focusMe(17); }}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></svg></button>
       </div>
+      <SosButton rideId={trip?.id} who="driver" name={profile.full_name} phone={profile.phone} />
       <div className="mapwrap">
         <LeafletMap className="map" zoomControl={false} center={area ? [area.center_lat, area.center_lng] : [-30.5243, 27.3669]} zoom={14}
-          onReady={(map, L) => { mapRef.current = { map, L, layer: L.layerGroup().addTo(map) }; if (meRef.current) { mapRef.current.me = L.marker([meRef.current.lat, meRef.current.lng], { icon: carIcon(L) }).addTo(map); map.setView([meRef.current.lat, meRef.current.lng], 15); } setOpen((o) => [...o]); }} />
+          onReady={(map, L) => {
+            mapRef.current = { map, L, layer: L.layerGroup().addTo(map) };
+            map.on('dragstart', () => { followRef.current = false; });
+            if (meRef.current) { mapRef.current.me = L.marker([meRef.current.lat, meRef.current.lng], { icon: carIcon(L, true), zIndexOffset: 1000 }).addTo(map); focusMe(17, false); }
+            setOpen((o) => [...o]);
+          }} />
         <aside className="sheet"><div className="sheet-body">{body}</div></aside>
       </div>
       {profile.is_test && <div className="test-banner" title="QA test account: only meets test riders, never counts in earnings">TEST ACCOUNT · not real trips</div>}
@@ -251,6 +316,10 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
           </div>
         </div>
       )}
+      {showHelp && <HelpSheet name={profile.full_name} phone={profile.phone} tripRef={trip ? String(trip.id).slice(0, 8).toUpperCase() : undefined} onClose={() => setShowHelp(false)} onSos={() => { setShowHelp(false); setSosOpen(true); }} />}
+      {sosOpen && <SosSheet rideId={trip?.id} who="driver" name={profile.full_name} phone={profile.phone} onClose={() => setSosOpen(false)} />}
+      {chatOpen && trip && <ChatSheet rideId={trip.id} me={profile.id} riderName={party?.for_name || party?.rider_name || 'Your rider'} onClose={() => { setChatOpen(false); chat.clear(); }} />}
+      {caseShown && <CaseSheet c={caseShown} name={profile.full_name} onClose={() => setCaseOpen(null)} onChanged={loadCases} />}
       {statement && <DriverStatements driverId={profile.id} start={statement} onClose={() => setStatement(null)} />}
       {rate && <RateRider rideId={rate.rideId} name={rate.name} noShow={rate.noShow} onClose={() => setRate(null)} />}
     </div>

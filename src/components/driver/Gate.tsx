@@ -133,17 +133,22 @@ export function TermsGate({ onDone }: { onDone: () => void }) {
 export function ContractGate({ profile, onDone, onSkip }: { profile: Profile; onDone: () => void; onSkip?: () => void }) {
   const [name, setName] = useState(profile.full_name || '');
   const [idNo, setIdNo] = useState('');
+  const [rica, setRica] = useState(profile.phone || '');
+  const [ricaOk, setRicaOk] = useState(false);
+  const [olNo, setOlNo] = useState('');
+  const [olExp, setOlExp] = useState('');
   const [sig, setSig] = useState<string | null>(null);
   const [ok, setOk] = useState(false);
   const [msg, setMsg] = useState('');
   const [busy, setBusy] = useState(false);
-  const ready = ok && !!sig && name.trim().split(/\s+/).length >= 2;
+  const ready = ok && ricaOk && !!sig && name.trim().split(/\s+/).length >= 2 && rica.replace(/\D/g, '').length >= 9;
   async function sign(e: FormEvent) {
     e.preventDefault();
     if (!ready) return;
     setBusy(true); setMsg('');
-    const { error } = await supabase().rpc('sign_contract', {
+    const { error } = await supabase().rpc('sign_agreement', {
       p_version: CONTRACT_VERSION, p_name: name.trim(), p_id_number: idNo.trim() || null, p_signature: sig, p_user_agent: navigator.userAgent,
+      p_rica_phone: rica.trim(), p_ol_number: olNo.trim() || null, p_ol_expiry: olExp || null,
     });
     setBusy(false);
     if (error) return setMsg(errorText(error));
@@ -152,17 +157,24 @@ export function ContractGate({ profile, onDone, onSkip }: { profile: Profile; on
   return (
     <Card onSubmit={sign}>
       <Mark />
-      <div style={{ marginTop: 14 }}><span className="pill green">Driver agreement</span></div>
-      <h2 style={{ marginTop: 10 }}>Sign your Umdriveni contract</h2>
-      <p className="muted" style={{ margin: '0 0 14px', fontWeight: 600 }}>Read it to the end, then sign with your finger. You can read it again any time from the menu.</p>
+      <div style={{ marginTop: 14 }}><span className="pill green">Driver service agreement</span></div>
+      <h2 style={{ marginTop: 10 }}>Sign your Umdriveni service agreement</h2>
+      <p className="muted" style={{ margin: '0 0 14px', fontWeight: 600 }}>Read it to the end, then sign with your finger. It includes the new rules on RICA, operating licences and how suspensions work. You can read it again any time.</p>
       <div className="contract-box"><ContractText /></div>
       <div className="field" style={{ marginTop: 14 }}><label htmlFor="cn">Your full name and surname</label><input id="cn" className="input" value={name} onChange={(e) => setName(e.target.value)} required autoComplete="name" /></div>
       <div className="field"><label htmlFor="ci">ID number <span className="muted">(optional)</span></label><input id="ci" className="input" value={idNo} onChange={(e) => setIdNo(e.target.value.replace(/[^0-9A-Za-z]/g, '').slice(0, 20))} inputMode="numeric" autoComplete="off" /></div>
+      <div className="field"><label htmlFor="cr">Cellphone number you drive with</label><input id="cr" className="input" type="tel" value={rica} onChange={(e) => setRica(e.target.value)} autoComplete="tel" /></div>
+      <label className="agree" style={{ marginBottom: 12 }}><input type="checkbox" checked={ricaOk} onChange={(e) => setRicaOk(e.target.checked)} /> <span>This phone&apos;s SIM card is <b>RICA-registered in my own name</b>, and I don&apos;t use a SIM bought on the street.</span></label>
+      <div className="grid2 tight">
+        <div className="field"><label htmlFor="co">E-hailing operating licence number</label><input id="co" className="input" value={olNo} onChange={(e) => setOlNo(e.target.value.slice(0, 40))} autoComplete="off" placeholder="If you have it" /></div>
+        <div className="field"><label htmlFor="ce">Licence expiry</label><input id="ce" className="input" type="date" value={olExp} onChange={(e) => setOlExp(e.target.value)} /></div>
+      </div>
+      {!olNo && <p className="tiny muted" style={{ margin: '-4px 2px 10px' }}>The law requires an e-hailing operating licence from the Eastern Cape regulatory entity. If you don&apos;t have it yet, you can still sign. The office will ask you for it.</p>}
       <div className="field"><label>Your signature</label><SignaturePad onChange={setSig} /></div>
-      <label className="agree"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> <span>I have read the Umdriveni Driver Agreement and I agree to follow it: a clean car, no alcohol or drugs, and no friends or other passengers while I&apos;m online.</span></label>
+      <label className="agree"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> <span>I have read the Umdriveni Driver Service Agreement and Schedule A (Suspension &amp; Removal Policy), and I agree to follow them.</span></label>
       {msg && <div className="notice err" style={{ marginTop: 10 }} role="alert">{msg}</div>}
       <button className="btn block" style={{ marginTop: 16 }} disabled={!ready || busy}>{busy ? 'Signing…' : 'Sign the contract'}</button>
-      {!ready && <p className="tiny muted" style={{ textAlign: 'center', marginTop: 8 }}>{!sig ? 'Sign in the box above.' : !ok ? 'Tick the box to agree.' : 'Type your name and surname.'}</p>}
+      {!ready && <p className="tiny muted" style={{ textAlign: 'center', marginTop: 8 }}>{rica.replace(/\D/g, '').length < 9 ? 'Enter your cellphone number.' : !ricaOk ? 'Confirm your SIM is RICA-registered in your name.' : !sig ? 'Sign in the box above.' : !ok ? 'Tick the box to agree.' : 'Type your name and surname.'}</p>}
       {onSkip
         ? <><button type="button" className="btn ghost block" style={{ marginTop: 10 }} onClick={onSkip}>Skip for now</button>
             <p className="tiny muted" style={{ textAlign: 'center', marginTop: 6 }}>We&apos;ll ask again every time you open the app until it&apos;s signed. Soon you won&apos;t be able to go online without it.</p></>
