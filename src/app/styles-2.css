@@ -48,7 +48,7 @@
 .menu-item{display:flex;align-items:center;gap:14px;width:100%;padding:15px 4px;border:0;background:none;border-bottom:1px solid var(--line-2);font-weight:700;cursor:pointer;text-align:left;font-size:15px}
 .menu-item:last-child{border-bottom:0}
 .menu-item .ic{width:38px;height:38px;border-radius:12px;background:var(--green-soft);color:var(--green);display:grid;place-items:center;flex:none}
-.menu-item .ic svg{width:18px;height:18px}
+.menu-item .ic svg{width:20px;height:20px}
 
 /* ---------- admin */
 .admin-shell{height:100%;display:flex;flex-direction:column}
@@ -255,7 +255,7 @@ img.avatar.photo{object-fit:cover;background:var(--line-2)}
 .slider-knob{position:absolute;left:4px;top:4px;width:54px;height:54px;border-radius:50%;background:#fff;color:var(--green);display:flex;align-items:center;justify-content:center;box-shadow:0 2px 8px rgba(0,0,0,.18);cursor:grab;touch-action:none}
 .slider-knob:active{cursor:grabbing}
 .slider.done .slider-text{opacity:1}
-.slider.done .slider-text::after{content:"Requesting…"}
+.slider.done .slider-text::after{content:attr(data-done)}
 .slider.done .slider-text{font-size:0}
 .slider.done .slider-text::after{font-size:16px}
 .pay-panel{display:flex;gap:12px;align-items:flex-start;margin-top:14px;padding:14px;border-radius:var(--r-sm);background:var(--paper);border:1.5px solid var(--line)}
@@ -518,3 +518,18 @@ textarea.input{font:inherit;font-size:15px;resize:vertical;line-height:1.4}
 .ring-bell{display:inline-block;font-size:22px;animation:ringshake 1s infinite;transform-origin:50% 10%}
 @keyframes ringshake{0%,50%,100%{transform:rotate(0)}5%,15%,25%,35%{transform:rotate(16deg)}10%,20%,30%,40%{transform:rotate(-16deg)}}
 @media (prefers-reduced-motion:reduce){.ring-bell{animation:none}}
+.sos-banner .sos-silence{margin-left:12px;padding:6px 12px;border-radius:999px;border:1px solid rgba(255,255,255,.55);background:transparent;color:inherit;font:inherit;font-weight:700;cursor:pointer}
+
+/* SOS: slide to call (no accidental dials) */
+.slider.red{background:#C62828}
+.slider.red::before{background:#8E1B1B}
+.slider.red .slider-knob{color:#C62828}
+.sos-sheet .sos-ic{width:72px;height:72px;border-radius:50%;background:#FDECEA;color:#C62828;display:grid;place-items:center;margin:0 auto 10px;font-size:34px;font-weight:900}
+/* v41: line icons everywhere (green by default; white/inherited inside solid buttons and banners) */
+.icon{flex:none;vertical-align:-.2em;color:var(--green)}
+.btn:not(.ghost) .icon,.circle.green .icon,.sos-banner .icon,.ring-banner .icon,.sos-count .icon,.slider .icon,.btn.wa .icon,.btn.red .icon,.btn.sun .icon{color:currentColor}
+.chips button .icon{width:15px;height:15px;margin-right:2px}
+.quick button .icon{width:18px;height:18px}
+.circle .icon{width:20px;height:20px}
+.poi span svg{color:var(--green);display:block}
+.help-car .icon{color:var(--green)}

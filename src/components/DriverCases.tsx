@@ -93,7 +93,7 @@ export function DriverCases({ driverId, driverName }: { driverId: string; driver
               )}
             </div>
           );
-        }) : <p className="muted small">No notices. 👍</p>}
+        }) : <p className="muted small">No notices.</p>}
       </div>
     </div>
   );

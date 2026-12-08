@@ -47,21 +47,21 @@ export async function getPlaces(force = false): Promise<Place[]> {
 }
 
 const POI_TYPES: [(t: Record<string, string>) => boolean, string, string][] = [
-  [(t) => t.amenity === 'hospital', 'Hospital', '🏥'],
-  [(t) => ['clinic', 'doctors', 'health_post'].includes(t.amenity ?? '') || !!t.healthcare, 'Clinic', '🩺'],
-  [(t) => ['school', 'college', 'university', 'kindergarten'].includes(t.amenity ?? ''), 'School', '🏫'],
-  [(t) => t.amenity === 'police', 'Police station', '👮'],
-  [(t) => ['townhall', 'courthouse', 'social_facility', 'community_centre'].includes(t.amenity ?? '') || t.office === 'government', 'Government office', '🏛️'],
-  [(t) => t.amenity === 'pharmacy' || t.shop === 'chemist', 'Pharmacy', '💊'],
-  [(t) => ['bank', 'atm', 'bureau_de_change'].includes(t.amenity ?? ''), 'Bank / ATM', '🏦'],
-  [(t) => t.amenity === 'fuel', 'Filling station', '⛽'],
-  [(t) => ['bus_station', 'taxi'].includes(t.amenity ?? '') || t.highway === 'bus_stop', 'Taxi rank', '🚕'],
-  [(t) => t.amenity === 'post_office', 'Post office', '📮'],
-  [(t) => t.shop === 'mall' || t.amenity === 'marketplace', 'Shopping centre', '🛍️'],
-  [(t) => ['supermarket', 'convenience', 'wholesale'].includes(t.shop ?? ''), 'Supermarket', '🛒'],
-  [(t) => ['restaurant', 'fast_food', 'cafe', 'bar', 'pub'].includes(t.amenity ?? ''), 'Restaurant / café', '🍽️'],
-  [(t) => t.amenity === 'place_of_worship', 'Church', '⛪'],
-  [(t) => !!t.shop, 'Shop', '🛍️'],
+  [(t) => t.amenity === 'hospital', 'Hospital', 'hospital'],
+  [(t) => ['clinic', 'doctors', 'health_post'].includes(t.amenity ?? '') || !!t.healthcare, 'Clinic', 'clinic'],
+  [(t) => ['school', 'college', 'university', 'kindergarten'].includes(t.amenity ?? ''), 'School', 'school'],
+  [(t) => t.amenity === 'police', 'Police station', 'police'],
+  [(t) => ['townhall', 'courthouse', 'social_facility', 'community_centre'].includes(t.amenity ?? '') || t.office === 'government', 'Government office', 'civic'],
+  [(t) => t.amenity === 'pharmacy' || t.shop === 'chemist', 'Pharmacy', 'pill'],
+  [(t) => ['bank', 'atm', 'bureau_de_change'].includes(t.amenity ?? ''), 'Bank / ATM', 'bank'],
+  [(t) => t.amenity === 'fuel', 'Filling station', 'fuel'],
+  [(t) => ['bus_station', 'taxi'].includes(t.amenity ?? '') || t.highway === 'bus_stop', 'Taxi rank', 'taxi'],
+  [(t) => t.amenity === 'post_office', 'Post office', 'post'],
+  [(t) => t.shop === 'mall' || t.amenity === 'marketplace', 'Shopping centre', 'shop'],
+  [(t) => ['supermarket', 'convenience', 'wholesale'].includes(t.shop ?? ''), 'Supermarket', 'cart'],
+  [(t) => ['restaurant', 'fast_food', 'cafe', 'bar', 'pub'].includes(t.amenity ?? ''), 'Restaurant / café', 'food'],
+  [(t) => t.amenity === 'place_of_worship', 'Church', 'church'],
+  [(t) => !!t.shop, 'Shop', 'shop'],
 ];
 const poiCache = new Map<string, Spot[]>();
 /** Named places around a town from OpenStreetMap (cached on the phone for a day; same cache key as the classic app). */
@@ -90,7 +90,7 @@ export async function getPOIs(r: Region): Promise<Spot[]> {
 /** Everything searchable in a town: our own places first, then OpenStreetMap's. */
 export async function allPlaces(r: Region | null): Promise<Spot[]> {
   const [own, osm] = await Promise.all([getPlaces().catch(() => []), r ? getPOIs(r).catch(() => []) : Promise.resolve([])]);
-  const out: Spot[] = own.map((p) => ({ lat: +p.lat, lng: +p.lng, name: p.name, category: p.category, aliases: p.aliases, popular: p.popular, icon: PLACE_ICON[p.category] || '📍', own: true }));
+  const out: Spot[] = own.map((p) => ({ lat: +p.lat, lng: +p.lng, name: p.name, category: p.category, aliases: p.aliases, popular: p.popular, icon: PLACE_ICON[p.category] || 'pin', own: true }));
   for (const p of osm) if (!out.some((o) => o.name.toLowerCase() === p.name.toLowerCase() && distKm(o, p) < 0.3)) out.push(p);
   return out;
 }
@@ -113,11 +113,11 @@ export async function searchOnline(q: string, r: Region, regions: Region[]): Pro
   const vb = [c.lng - d, c.lat + d, c.lng + d, c.lat - d].join(',');
   const bbox = [c.lng - d, c.lat - d, c.lng + d, c.lat + d].join(',');
   const nominatim = fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=8&bounded=1&countrycodes=za&viewbox=${vb}&q=${encodeURIComponent(q)}`)
-    .then((x) => x.json()).then((a: { lat: string; lon: string; display_name: string; type?: string }[]) => a.map((x) => ({ lat: +x.lat, lng: +x.lon, name: x.display_name.split(',').slice(0, 2).join(',').trim(), sub: (x.type || '').replace(/_/g, ' '), icon: '📍' }))).catch(() => [] as Spot[]);
+    .then((x) => x.json()).then((a: { lat: string; lon: string; display_name: string; type?: string }[]) => a.map((x) => ({ lat: +x.lat, lng: +x.lon, name: x.display_name.split(',').slice(0, 2).join(',').trim(), sub: (x.type || '').replace(/_/g, ' '), icon: 'pin' }))).catch(() => [] as Spot[]);
   const photon = fetch(`https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&lat=${c.lat}&lon=${c.lng}&bbox=${bbox}&limit=8&lang=en`)
     .then((x) => x.json()).then((j: { features?: { geometry: { coordinates: [number, number] }; properties?: Record<string, string> }[] }) => (j.features ?? []).map((f) => {
       const p = f.properties ?? {};
-      return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], name: [p.name || p.street, p.street && p.name ? p.street : null, p.district || p.locality || p.city || r.name].filter(Boolean).join(', '), sub: (p.osm_value || '').replace(/_/g, ' '), icon: '📍' };
+      return { lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], name: [p.name || p.street, p.street && p.name ? p.street : null, p.district || p.locality || p.city || r.name].filter(Boolean).join(', '), sub: (p.osm_value || '').replace(/_/g, ' '), icon: 'pin' };
     })).catch(() => [] as Spot[]);
   const all = [...(await nominatim), ...(await photon)].filter((x) => regionOf(x, regions)?.id === r.id);
   return dedupeSpots(all).slice(0, 8);
@@ -129,7 +129,7 @@ export function getRecent(): Spot[] { try { return JSON.parse(localStorage.getIt
 export function addRecent(p: Spot) {
   if (!p.lat || !p.name || /^(pinned spot|near |finding )|^\d.* km from /i.test(p.name)) return;
   const list = getRecent().filter((x) => x.name.toLowerCase() !== p.name.toLowerCase() && distKm(x, p) > 0.05);
-  list.unshift({ name: p.name, lat: p.lat, lng: p.lng, icon: p.icon || '🕘' });
+  list.unshift({ name: p.name, lat: p.lat, lng: p.lng, icon: p.icon || 'clock' });
   try { localStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 6))); } catch { /* full */ }
 }
 
@@ -151,9 +151,9 @@ export async function frequentSpots(riderId: string, r: Region | null, regions: 
 export async function searchLocal(q: string, ctx: { freq: { mine: Spot[]; all: Spot[] }; region: Region | null; regions: Region[] }): Promise<Spot[]> {
   const here = (x: Spot) => !ctx.region || regionOf(x, ctx.regions)?.id === ctx.region.id;
   const list: Spot[] = [
-    ...ctx.freq.mine.map((r) => ({ ...r, icon: '⭐', category: 'Your frequent spot', own: true })),
+    ...ctx.freq.mine.map((r) => ({ ...r, icon: 'star', category: 'Your frequent spot', own: true })),
     ...getRecent().map((r) => ({ ...r, category: 'Recent', own: true })),
-    ...ctx.freq.all.map((r) => ({ ...r, icon: '🔥', category: 'Frequently used' })),
+    ...ctx.freq.all.map((r) => ({ ...r, icon: 'flame', category: 'Frequently used' })),
     ...(await allPlaces(ctx.region).catch(() => [])),
   ].filter(here);
   return dedupeSpots(matchLocal(q, list)).slice(0, 8);

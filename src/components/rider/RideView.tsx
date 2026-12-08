@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useEffect, useState } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { HELP_WA } from '@/lib/help';
@@ -27,7 +28,7 @@ export function ChangeCards({ list, onDone }: { list: ChangeTx[]; onDone: () => 
   };
   return <>{list.map((tx) => (
     <div key={tx.id} className="change-card">
-      <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}><span className="ic">👛</span>
+      <div className="row" style={{ gap: 12, alignItems: 'flex-start' }}><span className="ic"><Icon name="wallet" /></span>
         <div className="grow"><b>{money2(tx.amount)} change for your wallet</b><div className="small" style={{ marginTop: 2 }}>{tx.note}. Is that right?</div></div></div>
       <div className="grid2" style={{ marginTop: 10 }}><button className="btn sm green" onClick={() => answer(tx, true)}>Yes, add it</button><button className="btn sm ghost" onClick={() => answer(tx, false)}>That&apos;s not right</button></div>
     </div>))}</>;
@@ -114,17 +115,17 @@ export function RideView({ ride, party, profile, payFn, unread, changes, onRide,
     ? `ETA ${etaMins({ lat: party.driver_lat, lng: party.driver_lng }, r.status === 'accepted' ? { lat: r.pickup_lat, lng: r.pickup_lng } : { lat: r.dropoff_lat, lng: r.dropoff_lng })} min ${r.status === 'accepted' ? 'away' : 'to drop-off'}` : '';
   const wl = <>{disc > 0 && <div className="tiny" style={{ marginTop: 2 }}>{money(disc)} off ({discLabel(r)}).</div>}{w > 0 && <div className="tiny" style={{ marginTop: 2 }}>{money2(w)} already paid from your wallet.</div>}</>;
   let payPanel = null;
-  if (r.status === 'in_progress') payPanel = <div className="pay-panel ok">🛡️<div><b>Trip paid</b><div className="small">{paidHow()}</div></div></div>;
-  else if (!due) payPanel = <div className="pay-panel ok">🛡️<div><b>Nothing to pay at pickup</b><div className="small">Covered by your {[w && 'wallet', disc && 'discount'].filter(Boolean).join(' and ')}.</div></div></div>;
+  if (r.status === 'in_progress') payPanel = <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Trip paid</b><div className="small">{paidHow()}</div></div></div>;
+  else if (!due) payPanel = <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Nothing to pay at pickup</b><div className="small">Covered by your {[w && 'wallet', disc && 'discount'].filter(Boolean).join(' and ')}.</div></div></div>;
   else if (r.payment_method === 'card') {
-    if (r.pay_status === 'paid') payPanel = <div className="pay-panel ok">🛡️<div><b>Paid by card ✓</b><div className="small">Your driver can start the trip as soon as you&apos;re in.</div>{wl}</div></div>;
-    else if (confirming) payPanel = <div className="pay-panel ok">🛡️<div className="grow"><b>Card payment received</b><div className="small">{payFn === 'yoco' ? 'Yoco' : 'PayFast'} is confirming it. This takes a few seconds.</div><button className="link small" style={{ marginTop: 6 }} onClick={check}>Check now</button></div></div>;
-    else if (r.status === 'requested') payPanel = <div className="pay-panel">💳<div><b>Pay {money(due)} by card</b><div className="small">As soon as a driver accepts, before the trip starts.</div>{wl}</div></div>;
-    else payPanel = <div className="pay-panel due"><div className="row" style={{ gap: 12 }}>💳<div className="grow"><b>Pay {money(due)} now</b><div className="small">Your driver can&apos;t start the trip until it&apos;s paid.</div>{wl}</div></div>
+    if (r.pay_status === 'paid') payPanel = <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Paid by card ✓</b><div className="small">Your driver can start the trip as soon as you&apos;re in.</div>{wl}</div></div>;
+    else if (confirming) payPanel = <div className="pay-panel ok"><Icon name="shield" size={22} /><div className="grow"><b>Card payment received</b><div className="small">{payFn === 'yoco' ? 'Yoco' : 'PayFast'} is confirming it. This takes a few seconds.</div><button className="link small" style={{ marginTop: 6 }} onClick={check}>Check now</button></div></div>;
+    else if (r.status === 'requested') payPanel = <div className="pay-panel"><Icon name="card" size={22} /><div><b>Pay {money(due)} by card</b><div className="small">As soon as a driver accepts, before the trip starts.</div>{wl}</div></div>;
+    else payPanel = <div className="pay-panel due"><div className="row" style={{ gap: 12 }}><Icon name="card" size={22} /><div className="grow"><b>Pay {money(due)} now</b><div className="small">Your driver can&apos;t start the trip until it&apos;s paid.</div>{wl}</div></div>
       <button className="btn sun block" style={{ marginTop: 10 }} disabled={payBusy} onClick={pay}>{payBusy ? 'Opening secure payment…' : `Pay ${money(due)} by card`}</button>
       {r.pay_status === 'pending' && <button className="btn ghost block" style={{ marginTop: 8 }} onClick={check}>I&apos;ve paid. Check again</button>}
       <button className="link small" style={{ marginTop: 8 }} onClick={toCash}>Card not working? Pay cash instead</button></div>;
-  } else payPanel = <div className={`pay-panel ${r.status === 'arrived' ? 'due' : ''}`}>💵<div><b>Have {money(due)} cash ready</b><div className="small">Pay your driver at pickup, before the trip starts. If they don&apos;t have change, the change goes to your Umdriveni wallet.</div>{wl}</div></div>;
+  } else payPanel = <div className={`pay-panel ${r.status === 'arrived' ? 'due' : ''}`}><Icon name="cash" size={22} /><div><b>Have {money(due)} cash ready</b><div className="small">Pay your driver at pickup, before the trip starts. If they don&apos;t have change, the change goes to your Umdriveni wallet.</div>{wl}</div></div>;
 
   const share = r.for_name
     ? `Hi ${r.for_name}, I've booked you an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. ${r.payment_method === 'cash' ? `Pay the driver ${money(due)} cash at pickup. ` : 'It is already paid. '}Track your driver live here: ${tripLink(r.share_token)}`
@@ -138,8 +139,8 @@ export function RideView({ ride, party, profile, payFn, unread, changes, onRide,
         {party.driver_photo ? <img className="avatar photo" src={party.driver_photo} alt="" /> : <span className="avatar initials">{initials(party.driver_name)}</span>}
         <div className="grow"><b>{party.driver_name}</b><div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{party.color} {party.car}</div>
           <div style={{ marginTop: 4 }}><span className="plate">{party.plate}</span></div>{eta && <div className="eta" style={{ marginTop: 3 }}>{eta}</div>}</div>
-        {party.driver_phone && <a className="circle green" href={`tel:${party.driver_phone}`} aria-label="Call driver">📞</a>}
-        <button className="circle green chat-btn" onClick={onChat} aria-label="Message driver">💬{unread > 0 && <span className="badge">{unread}</span>}</button>
+        {party.driver_phone && <a className="circle green" href={`tel:${party.driver_phone}`} aria-label="Call driver"><Icon name="phone" /></a>}
+        <button className="circle green chat-btn" onClick={onChat} aria-label="Message driver"><Icon name="chat" />{unread > 0 && <span className="badge">{unread}</span>}</button>
       </div>
     )}
     <div style={{ marginTop: 16 }}>
@@ -188,7 +189,7 @@ function Completed({ r, party, paidHow, changes, onChanges, onChat, onDone, onRi
     {s > 0 && (r.rider_comment ? <p className="tiny muted" style={{ margin: '8px 2px 0' }}>Thanks. Your comment was sent to the Umdriveni office.</p> : <>
       <textarea className="input" rows={2} maxLength={500} style={{ marginTop: 10 }} value={comment} onChange={(e) => setComment(e.target.value)} placeholder={s <= 3 ? 'What went wrong? The Umdriveni office reads every comment.' : 'Anything to add? (optional)'} />
       <button className="btn ghost sm" style={{ marginTop: 8 }} disabled={busy || !comment.trim()} onClick={() => rate(s, comment.trim())}>Send comment</button></>)}
-    {chatOpen && <button className="btn ghost block" style={{ marginTop: 12 }} onClick={onChat}>💬 Left something behind? Message your driver</button>}
+    {chatOpen && <button className="btn ghost block" style={{ marginTop: 12 }} onClick={onChat}><Icon name="chat" size={18} /> Left something behind? Message your driver</button>}
     <button className="btn block" style={{ marginTop: 16 }} onClick={onDone}>Continue</button>
   </>;
 }

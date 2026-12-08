@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
 import { supabase } from '@/lib/supabase';
@@ -63,7 +64,7 @@ export function SharedTrip({ token }: { token: string }) {
       <p className="muted small" style={{ marginTop: 4 }}>Umdriveni ride for <b>{t.passenger || 'passenger'}</b> · {t.passengers} passenger{t.passengers > 1 ? 's' : ''}</p>
       {t.driver_name && <div className="driver-card" style={{ marginTop: 14 }}><Avatar url={t.driver_photo} name={t.driver_name} />
         <div className="grow"><b>{t.driver_name}</b><div className="small muted">{t.color} {t.car}</div><div style={{ marginTop: 4 }}><span className="plate">{t.plate}</span></div>{eta && <div className="eta" style={{ marginTop: 3 }}>{eta}</div>}</div>
-        {t.driver_phone && <a className="circle green" href={`tel:${t.driver_phone}`} aria-label="Call driver">📞</a>}</div>}
+        {t.driver_phone && <a className="circle green" href={`tel:${t.driver_phone}`} aria-label="Call driver"><Icon name="phone" /></a>}</div>}
       <div style={{ marginTop: 14 }}><div className="kv"><span>Pickup</span><b>{t.pickup_address}</b></div><div className="kv"><span>Drop-off</span><b>{t.dropoff_address}</b></div></div>
       <p className="tiny muted" style={{ marginTop: 12 }}>This page updates by itself. In an emergency call 10111 (police) or 112.</p>
     </>;

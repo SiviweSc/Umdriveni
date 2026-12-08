@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useState, type FormEvent } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { shrinkImage } from '@/lib/api';
@@ -71,7 +72,7 @@ export function ProfileStep({ profile, onDone }: { profile: DriverProfile; onDon
         <input type="file" accept="image/*" hidden onChange={(e) => pickPhoto(e.target.files?.[0])} />
       </label>
       <label className="photo-pick" style={{ marginTop: 12 }}>
-        <span className={`doc-icon ${lic ? 'done' : ''}`}>{busy === 'lic' ? '…' : lic ? '✓' : '🪪'}</span>
+        <span className={`doc-icon ${lic ? 'done' : ''}`}>{busy === 'lic' ? '…' : lic ? '✓' : <Icon name="idcard" />}</span>
         <span><b>{lic ? 'Licence uploaded · change' : "Upload your driver's licence"}</b><span className="tiny muted" style={{ display: 'block' }}>Clear photo of the licence card (or PDF). Only the Umdriveni office can see it.</span></span>
         <input type="file" accept="image/*,application/pdf" hidden onChange={(e) => pickLicence(e.target.files?.[0])} />
       </label>
@@ -115,7 +116,7 @@ export function CarStep({ profile, vehicle, onboarding, onDone, onCancel }: { pr
       <h2 style={{ marginTop: onboarding ? 8 : 0 }}>{vehicle && !onboarding ? 'Edit your car' : 'Your car'}</h2>
       <p className="muted small" style={{ margin: '6px 0 14px' }}>{onboarding ? 'Add the car you drive. Riders see the photo, colour and number plate.' : 'Riders see these details when you pick them up.'}</p>
       <label className="photo-pick car">
-        <span>{busy === 'photo' ? <span className="car-photo empty">…</span> : photo ? <img className="car-photo" src={photo} alt="Car" /> : <span className="car-photo empty">🚗</span>}</span>
+        <span>{busy === 'photo' ? <span className="car-photo empty">…</span> : photo ? <img className="car-photo" src={photo} alt="Car" /> : <span className="car-photo empty"><Icon name="car" size={28} /></span>}</span>
         <span><b>{photo ? 'Change car photo' : 'Add a photo of your car'}</b><span className="tiny muted" style={{ display: 'block' }}>Side view with the number plate visible</span></span>
         <input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} />
       </label>

@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import type { Region } from '@/lib/database.types';
 import { distKm, regionOf } from '@/lib/util';
@@ -34,10 +35,10 @@ export function SearchScreen({ which, pickup, dropoff, region, regions, freq, fo
       const places = await getPlaces().catch(() => []);
       if (!live) return;
       setSections(([
-        ['Your frequent spots', take(freq.mine.map((x) => ({ ...x, icon: '⭐', sub: `You've been here ${x.uses} times` })))],
+        ['Your frequent spots', take(freq.mine.map((x) => ({ ...x, icon: 'star', sub: `You've been here ${x.uses} times` })))],
         ['Recent', take(getRecent().map((r) => ({ ...r, sub: 'Recent' })))],
-        [`Frequently used in ${town?.name ?? 'Sterkspruit'}`, take(freq.all.map((x) => ({ ...x, icon: '🔥', sub: `${x.uses} trip${x.uses === 1 ? '' : 's'}` })))],
-        [`Popular in ${town?.name ?? 'Sterkspruit'}`, take(places.filter((p) => p.popular).map((p) => ({ lat: +p.lat, lng: +p.lng, name: p.name, icon: PLACE_ICON[p.category] || '📍', sub: p.category })))],
+        [`Frequently used in ${town?.name ?? 'Sterkspruit'}`, take(freq.all.map((x) => ({ ...x, icon: 'flame', sub: `${x.uses} trip${x.uses === 1 ? '' : 's'}` })))],
+        [`Popular in ${town?.name ?? 'Sterkspruit'}`, take(places.filter((p) => p.popular).map((p) => ({ lat: +p.lat, lng: +p.lng, name: p.name, icon: PLACE_ICON[p.category] || 'pin', sub: p.category })))],
       ] as [string, Spot[]][]).filter(([, l]) => l.length));
     })();
     return () => { live = false; };
@@ -64,7 +65,7 @@ export function SearchScreen({ which, pickup, dropoff, region, regions, freq, fo
     const d = from ? distKm(from, x) : null;
     return (
       <button key={`${x.name}-${i}`} className="pl" onClick={() => onPick(x)}>
-        <span className="ic">{x.icon || '📍'}</span>
+        <span className="ic"><Icon name={x.icon || 'pin'} /></span>
         <span className="grow"><b>{x.name}</b>{(x.sub || d != null) && <div className="tiny muted">{x.sub}{x.sub && d != null ? ' · ' : ''}{d != null ? `${distText(d)} away` : ''}</div>}</span>
       </button>
     );
@@ -91,10 +92,10 @@ export function SearchScreen({ which, pickup, dropoff, region, regions, freq, fo
         {which === 'pickup' && (
           <button className="pl gps" onClick={() => gps !== 'busy' && onGps()}>
             {gps === 'busy' ? <><span className="spin" /><span><b>Finding your location…</b><div className="tiny muted">Stand outside or near a window for a faster fix</div></span></>
-              : <><span className="ic">📍</span><span><b>Use my current location</b>{gpsMsg ? <div className="tiny" style={{ color: '#B3261E' }}>{gpsMsg}</div> : <div className="tiny muted">Best when your phone&apos;s location is on</div>}</span></>}
+              : <><span className="ic"><Icon name="pin" /></span><span><b>Use my current location</b>{gpsMsg ? <div className="tiny" style={{ color: '#B3261E' }}>{gpsMsg}</div> : <div className="tiny muted">Best when your phone&apos;s location is on</div>}</span></>}
           </button>
         )}
-        <button className="pl" onClick={onMap}><span className="ic">🗺️</span><span><b>Choose on the map</b><div className="tiny muted">Move the map to put the pin on the exact spot</div></span></button>
+        <button className="pl" onClick={onMap}><span className="ic"><Icon name="map" /></span><span><b>Choose on the map</b><div className="tiny muted">Move the map to put the pin on the exact spot</div></span></button>
         {results ? (
           results.length ? <>{results.map(row)}{more && <div className="ss-more"><span className="spin" /> Searching more places…</div>}</>
             : more ? <div className="ss-more"><span className="spin" /> Searching…</div>

@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
 import { useAdmin } from '@/lib/admin-context';
@@ -45,7 +46,7 @@ export default function LivePage() {
   return (
     <>
       <h2>Live map · {a.regionLabel}</h2>
-      <div className="map-legend small muted"><span>🚗 online drivers ({snap?.online.length ?? '…'})</span><span>⚪ waiting ride requests ({snap?.rides.filter((r) => r.status === 'requested').length ?? '…'})</span><span>refreshes every 10 seconds</span></div>
+      <div className="map-legend small muted"><span><Icon name="car" size={15} /> online drivers ({snap?.online.length ?? '…'})</span><span><span className="dot" /> waiting ride requests ({snap?.rides.filter((r) => r.status === 'requested').length ?? '…'})</span><span>refreshes every 10 seconds</span></div>
       <LeafletMap center={a.centre} zoom={a.region ? 13 : 10} circles={circles} onReady={(map, L) => { layer.current = { L, map, group: L.layerGroup().addTo(map) }; setSnap((s) => (s ? { ...s } : s)); }} />
       <div className="panel" style={{ marginTop: 16 }}>
         <h3>Active rides ({snap?.rides.length ?? 0})</h3>

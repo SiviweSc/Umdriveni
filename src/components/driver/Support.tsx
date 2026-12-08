@@ -100,7 +100,7 @@ export function ChatSheet({ rideId, me, riderName, onClose, role = 'driver' }: {
       <div className="chat-list" ref={list}>
         {!msgs ? <p className="muted small">Loading…</p> : msgs.length ? msgs.map((m) => (
           <div key={m.id} className={`bubble ${m.sender_id === me ? 'me' : ''}`}>{m.body}<span>{new Date(m.created_at).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })}</span></div>
-        )) : <p className="muted small" style={{ textAlign: 'center', margin: '20px 0' }}>No messages yet. Say hi 👋</p>}
+        )) : <p className="muted small" style={{ textAlign: 'center', margin: '20px 0' }}>No messages yet. Say hi.</p>}
       </div>
       <div className="chat-quick">{QUICK[role].map((q) => <button key={q} className="chip" onClick={() => send(q)}>{q}</button>)}</div>
       <form className="chat-send" onSubmit={submit}><input className="input" value={text} onChange={(e) => setText(e.target.value)} maxLength={500} placeholder="Type a message" aria-label="Message" /><button className="btn">Send</button></form>

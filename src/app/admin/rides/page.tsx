@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useState } from 'react';
 import Link from 'next/link';
 import { useAdmin } from '@/lib/admin-context';
@@ -68,7 +69,7 @@ export default function RidesPage() {
                 <td className="small">{r.rider_rating ? <span title="Rider's rating of the driver">{'★'.repeat(r.rider_rating)}</span> : '—'}{r.feedback_status === 'open' && <div><span className="pill red">Needs attention</span></div>}</td>
                 <td><span className={`pill ${STATUS_PILL[r.status] ?? ''}`}>{r.status.replace('_', ' ')}</span>
                   {r.status === 'cancelled' && <div className="tiny muted" style={{ marginTop: 4, maxWidth: 200 }}>by {r.cancelled_by ?? '?'}{r.cancel_reason ? `: ${r.cancel_reason}` : ''}</div>}</td>
-                <td><div className="row" style={{ gap: 6 }}>{r.driver_id && <button className="btn sm ghost" title="Messages between rider and driver" onClick={() => setChatFor(r.id)}>💬</button>}
+                <td><div className="row" style={{ gap: 6 }}>{r.driver_id && <button className="btn sm ghost" title="Messages between rider and driver" onClick={() => setChatFor(r.id)}><Icon name="chat" size={16} /></button>}
                   {ACTIVE.includes(r.status) && <button className="btn sm ghost" onClick={() => cancel(r.id)}>Cancel</button>}</div></td>
               </tr>
             )) : <tr><td colSpan={showArea ? 11 : 10} className="muted">No rides.</td></tr>}

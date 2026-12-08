@@ -1,8 +1,8 @@
 'use client';
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
-/** Slide to accept the fare. `onDone(reset)`: call reset() if the booking failed so the rider can slide again. */
-export function SlideToAccept({ text, onDone }: { text: string; onDone: (reset: () => void) => void }) {
+/** Slide to confirm (the fare, or an emergency call). `onDone(reset)`: call reset() if the booking failed so the rider can slide again. */
+export function SlideToAccept({ text, onDone, doneText = 'Requesting…', variant = '' }: { text: string; onDone: (reset: () => void) => void; doneText?: string; variant?: '' | 'red' }) {
   const track = useRef<HTMLDivElement>(null), knob = useRef<HTMLSpanElement>(null);
   const [x, setX] = useState(0), [done, setDone] = useState(false);
   const drag = useRef<{ x0: number; max: number } | null>(null);
@@ -14,7 +14,7 @@ export function SlideToAccept({ text, onDone }: { text: string; onDone: (reset: 
   const key = (e: KeyboardEvent) => { if (!done && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); finish(); } };
   const m = max();
   return (
-    <div ref={track} className={`slider${done ? ' done' : ''}`} role="slider" aria-label={text} aria-valuemin={0} aria-valuemax={100}
+    <div ref={track} className={`slider${variant ? ' ' + variant : ''}${done ? ' done' : ''}`} data-done={doneText} role="slider" aria-label={text} aria-valuemin={0} aria-valuemax={100}
       aria-valuenow={m ? Math.round((x / m) * 100) : 0} tabIndex={0} onKeyDown={key} style={{ ['--p' as string]: m ? x / m : 0 }}>
       <span className="slider-text">{text}</span>
       <span ref={knob} className="slider-knob" style={{ transform: `translateX(${x}px)` }} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>

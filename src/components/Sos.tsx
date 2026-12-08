@@ -1,21 +1,22 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { HELP_WA } from '@/lib/help';
 import { waLink } from '@/lib/util';
+import { SlideToAccept } from '@/components/rider/Slide';
 
 const NUMBERS = [
   { n: '10111', label: 'Police' },
   { n: '10177', label: 'Ambulance' },
   { n: '112', label: 'Any emergency (cellphone)' },
 ] as const;
-const COUNTDOWN = 3;
 
 /**
  * SOS / panic button (National Land Transport Regulations reg 16(1)(m)).
- * Tap → a 3-second countdown you can cancel (stops pocket-dials) → the phone calls the police (10111), and the Umdriveni
- * office gets a push alert with who, which trip and where. "Call now" skips the countdown. While the screen is open the
- * phone keeps sending its location to the office.
+ * Tap SOS → "Are you in danger?" → slide right to call the police (10111). Nothing is dialled until the slide is done,
+ * so a pocket tap or a mistaken tap can't call anyone. The Umdriveni office gets a push alert with who, which trip and
+ * where. While the screen is open the phone keeps sending its location to the office.
  */
 export function SosButton({ rideId, who, name, phone, className = '' }: { rideId?: string | null; who: 'rider' | 'driver'; name: string; phone?: string | null; className?: string }) {
   const [open, setOpen] = useState(false);
@@ -26,7 +27,6 @@ export function SosButton({ rideId, who, name, phone, className = '' }: { rideId
 }
 
 export function SosSheet({ rideId, who, name, phone, onClose }: { rideId?: string | null; who: 'rider' | 'driver'; name: string; phone?: string | null; onClose: () => void }) {
-  const [left, setLeft] = useState(COUNTDOWN);
   const [called, setCalled] = useState<string | null>(null);
   const [alert, setAlert] = useState<{ id: string } | null>(null);
   const [alertErr, setAlertErr] = useState('');
@@ -59,15 +59,7 @@ export function SosSheet({ rideId, who, name, phone, onClose }: { rideId?: strin
     const a = document.createElement('a'); a.href = `tel:${number}`; a.click();
   };
 
-  // the countdown: calls the police when it reaches 0
-  useEffect(() => {
-    if (called) return;
-    if (left <= 0) { call('10111'); return; }
-    navigator.vibrate?.(120);
-    const t = setTimeout(() => setLeft((n) => n - 1), 1000);
-    return () => clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [left, called]);
+  useEffect(() => { navigator.vibrate?.([120, 80, 120]); }, []);
 
   const mapLink = () => (pos.current ? `https://maps.google.com/?q=${pos.current.lat.toFixed(6)},${pos.current.lng.toFixed(6)}` : '');
   const officeText = () => `🚨 SOS from ${name}${phone ? ` (${phone})` : ''}, ${who}${rideId ? `, trip ${rideId.slice(0, 8).toUpperCase()}` : ''}. ${called ? `I called ${called}. ` : ''}${mapLink() ? `I'm here: ${mapLink()}` : ''}`;
@@ -77,13 +69,13 @@ export function SosSheet({ rideId, who, name, phone, onClose }: { rideId?: strin
     <div className="overlay sos-overlay" role="alertdialog" aria-modal="true" aria-label="Emergency">
       <div className="menu sos-sheet">
         {!called ? <>
-          <div className="sos-count" aria-live="assertive">{left}</div>
-          <h3>Calling the police (10111) in {left} second{left === 1 ? '' : 's'}…</h3>
-          <p className="small">The Umdriveni office will get an alert with your location{rideId ? ' and your trip' : ''}.</p>
-          <a className="btn red block big" href="tel:10111" onClick={(e) => { e.preventDefault(); call('10111'); }}>Call now</a>
-          <button className="btn ghost block" style={{ marginTop: 10 }} onClick={onClose}>Cancel, I&apos;m safe</button>
+          <div className="sos-ic" aria-hidden="true">!</div>
+          <h3 style={{ textAlign: 'center' }}>Are you in danger?</h3>
+          <p className="small" style={{ textAlign: 'center', margin: '4px 0 16px' }}>Slide to call the <b>police (10111)</b>. The Umdriveni office will also be alerted with your location{rideId ? ' and your trip' : ''}.</p>
+          <SlideToAccept variant="red" text="Slide to call 10111" doneText="Calling…" onDone={() => call('10111')} />
+          <button className="btn ghost block big" style={{ marginTop: 12 }} onClick={onClose}>Cancel, I&apos;m safe</button>
         </> : <>
-          <div className="sos-count small-tick">📞</div>
+          <div className="sos-count small-tick"><Icon name="phone" size={40} /></div>
           <h3>Calling {called}</h3>
           <p className="small">{alert ? <><b>✓ The Umdriveni office has been alerted</b> and can see where you are. Keep this screen open so your location keeps updating.</>
             : alertErr ? <>We couldn&apos;t alert the office ({alertErr}). Use WhatsApp below.</> : 'Alerting the Umdriveni office…'}</p>

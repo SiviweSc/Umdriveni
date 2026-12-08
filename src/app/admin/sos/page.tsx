@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useEffect, useState } from 'react';
 import { useAdmin } from '@/lib/admin-context';
 import { errorText, supabase } from '@/lib/supabase';
@@ -21,7 +22,8 @@ export default function SosPage() {
   const { data, error, loading, reload } = useData(async () => {
     const sb = supabase();
     let q = sb.from('sos_alerts').select('*').order('created_at', { ascending: false }).limit(100);
-    if (a.region) q = q.eq('region', a.region);
+    // alerts whose area isn't known (no trip, no home area, no GPS) show under every area, so they can't be missed
+    if (a.region) q = q.or(`region.eq.${a.region},region.is.null`);
     const alerts = must(await q.returns<Sos[]>());
     const rideIds = alerts.map((x) => x.ride_id).filter(Boolean) as string[];
     const rides = rideIds.length ? must(await sb.from('rides').select('*').in('id', rideIds).returns<Ride[]>()) : [];
@@ -55,7 +57,7 @@ export default function SosPage() {
       <div key={s.id} className={`card sos-card${s.resolved_at ? '' : ' open'}`} style={{ marginBottom: 14, borderColor: s.resolved_at ? undefined : '#C62828' }}>
         <div className="row between" style={{ alignItems: 'flex-start' }}>
           <div>
-            <h3 style={{ margin: 0 }}>{s.resolved_at ? '' : '🚨 '}{p?.full_name ?? 'Someone'} <span className="pill">{s.role}</span>{s.is_test && <span className="pill warn" style={{ marginLeft: 6 }}>TEST</span>}</h3>
+            <h3 style={{ margin: 0 }}>{!s.resolved_at && <Icon name="sos" size={20} />} {p?.full_name ?? 'Someone'} <span className="pill">{s.role}</span>{s.is_test && <span className="pill warn" style={{ marginLeft: 6 }}>TEST</span>}</h3>
             <div className="small muted">{when(s.created_at)} · {minsAgo(s.created_at)} min ago{s.called ? ` · called ${s.called}` : ''}{s.region ? ` · ${a.regionName(s.region)}` : ''}</div>
           </div>
           {!s.resolved_at && <button className="btn sm" onClick={() => resolve(s)}>Mark dealt with</button>}
@@ -87,7 +89,7 @@ export default function SosPage() {
       <p className="muted">When a rider or driver presses <b>SOS</b>, their phone calls the police (10111) and this page alerts you with who, which trip and where they are. Call them, then mark it dealt with.</p>
       <ErrorNote text={error} />
       <h2 style={{ marginTop: 18 }}>Open ({open.length})</h2>
-      {open.length ? open.map(card) : <p className="muted">No open alerts. 👍</p>}
+      {open.length ? open.map(card) : <p className="muted">No open alerts.</p>}
       {done.length > 0 && <><h2 style={{ marginTop: 24 }}>Dealt with</h2>{done.slice(0, 30).map(card)}</>}
     </>
   );

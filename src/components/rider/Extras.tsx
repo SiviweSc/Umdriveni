@@ -1,4 +1,5 @@
 'use client';
+import { Icon, type IconName } from '@/components/Icon';
 import { useEffect, useState, type ReactNode } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { callFn, uploadPhoto } from '@/lib/api';
@@ -26,12 +27,12 @@ function Sheet({ title, onClose, children }: { title: string; onClose: () => voi
 }
 
 /** The rider's menu. */
-export function RiderMenu({ name, items, onClose }: { name: string; items: [string, string, () => void][]; onClose: () => void }) {
+export function RiderMenu({ name, items, onClose }: { name: string; items: [IconName, string, () => void][]; onClose: () => void }) {
   return (
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="menu">
         <div className="tiny muted" style={{ padding: '0 4px 6px' }}>Signed in as <b>{name}</b></div>
-        {items.map(([icon, label, fn]) => <button key={label} className="menu-item" onClick={() => { onClose(); fn(); }}><span className="ic">{icon}</span>{label}</button>)}
+        {items.map(([icon, label, fn]) => <button key={label} className="menu-item" onClick={() => { onClose(); fn(); }}><span className="ic"><Icon name={icon} /></span>{label}</button>)}
       </div>
     </div>
   );
@@ -214,8 +215,8 @@ export function promoAct(p: Promo, action: 'seen' | 'ride' | 'link' | 'closed') 
 function PromoButtons({ p, onRide, onInvite }: { p: Promo; onRide: (p: Promo) => void; onInvite: () => void }) {
   return (
     <div className="promo-actions">
-      {p.lat != null && <button className="btn" onClick={() => { promoAct(p, 'ride'); onRide(p); }}>🚗 Get a ride there</button>}
-      {isInviteLink(p.cta_url) ? <button className="btn" onClick={() => { promoAct(p, 'link'); onInvite(); }}>🎁 {p.cta_label || 'Invite friends'}</button>
+      {p.lat != null && <button className="btn" onClick={() => { promoAct(p, 'ride'); onRide(p); }}><Icon name="car" size={18} /> Get a ride there</button>}
+      {isInviteLink(p.cta_url) ? <button className="btn" onClick={() => { promoAct(p, 'link'); onInvite(); }}><Icon name="gift" size={18} /> {p.cta_label || 'Invite friends'}</button>
         : p.cta_url && <a className="btn ghost" href={p.cta_url} target="_blank" rel="noopener" onClick={() => promoAct(p, 'link')}>{p.cta_label || 'More info'}</a>}
     </div>
   );
@@ -230,14 +231,14 @@ export function ZiKipani({ list, me, onRide, onInvite, onClose }: { list: Promo[
   return (
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="menu zk" style={{ maxHeight: '92vh', overflow: 'auto' }}>
-        <div className="row between"><div><h3 style={{ fontSize: 22 }}>Zi Kipani 🎉</h3><div className="small muted">What&apos;s happening around you. Tap Get a ride there</div></div>
+        <div className="row between"><div><h3 style={{ fontSize: 22 }}>Zi Kipani</h3><div className="small muted">What&apos;s happening around you. Tap Get a ride there</div></div>
           <button className="circle green" style={{ width: 38, height: 38 }} aria-label="Close" onClick={onClose}>✕</button></div>
         <div className="stack" style={{ marginTop: 14 }}>{list.length ? list.map((p) => (
           <div key={p.id} className="zk-card">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={promoImg(p.image_url)} alt={p.title} loading="lazy" onClick={() => setBig(p)} />
             <div className="zk-body"><b>{p.title}</b>
-              {p.venue_name && <div className="small">📍 {p.venue_name}{me && p.lat != null && p.lng != null ? ` · ${distKm(me, { lat: p.lat, lng: p.lng }).toFixed(1)} km` : ''}</div>}
+              {p.venue_name && <div className="small"><Icon name="pin" size={15} /> {p.venue_name}{me && p.lat != null && p.lng != null ? ` · ${distKm(me, { lat: p.lat, lng: p.lng }).toFixed(1)} km` : ''}</div>}
               {p.subtitle && <div className="tiny muted">{p.subtitle}</div>}
               {promoWhen(p) && <div className="tiny muted">{promoWhen(p)}</div>}
               <PromoButtons p={p} onRide={(x) => { onClose(); onRide(x); }} onInvite={() => { onClose(); onInvite(); }} />

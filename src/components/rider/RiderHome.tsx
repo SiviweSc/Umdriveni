@@ -1,4 +1,5 @@
 'use client';
+import { Icon, iconSvg, type IconName } from '@/components/Icon';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
 import { errorText, supabase } from '@/lib/supabase';
@@ -279,14 +280,14 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       for (const p of list) {
         if (z < minZoom(p)) continue;
         const label = z >= 16 || p.own ? `<b>${p.name.replace(/[<>&]/g, '')}</b>` : '';
-        const m = h.L.marker([p.lat, p.lng], { icon: h.L.divIcon({ className: `poi${p.own ? ' own' : ''}`, html: `<span>${p.icon ?? '📍'}</span>${label}`, iconSize: [26, 26] }) }).addTo(layer);
+        const m = h.L.marker([p.lat, p.lng], { icon: h.L.divIcon({ className: `poi${p.own ? ' own' : ''}`, html: `<span>${iconSvg(p.icon, 14)}</span>${label}`, iconSize: [26, 26] }) }).addTo(layer);
         m.on('click', (e) => {
           h.L.DomEvent.stopPropagation(e);
           const c = live.current;
           if (c.ride || c.search) return;
           if (c.mapPick) { h.map.panTo([p.lat, p.lng]); return; }
           const box = document.createElement('div'); box.className = 'poi-pop';
-          box.innerHTML = `<b>${p.icon ?? ''} ${p.name.replace(/[<>&]/g, '')}</b>${p.category ? `<div class="tiny muted">${p.category}</div>` : ''}<div class="row" style="gap:6px;margin-top:8px"><button class="btn sm ghost" data-use="pickup">Pickup here</button><button class="btn sm" data-use="dropoff">Go here</button></div>`;
+          box.innerHTML = `<b>${p.name.replace(/[<>&]/g, '')}</b>${p.category ? `<div class="tiny muted">${p.category}</div>` : ''}<div class="row" style="gap:6px;margin-top:8px"><button class="btn sm ghost" data-use="pickup">Pickup here</button><button class="btn sm" data-use="dropoff">Go here</button></div>`;
           const pop = h.L.popup({ closeButton: false, offset: [0, -8], className: 'umd-pop' }).setLatLng([p.lat, p.lng]).setContent(box).openOn(h.map);
           box.querySelectorAll<HTMLButtonElement>('[data-use]').forEach((b) => (b.onclick = () => { h.map.closePopup(pop); choose({ ...p }, b.dataset.use as Which); }));
         });
@@ -302,7 +303,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     if (live.current.ride) return toast('Finish your current ride first', true);
     if (p.lat == null || p.lng == null) return;
     const name = p.venue_name || p.title;
-    if (live.current.pickup && distKm(live.current.pickup, { lat: p.lat, lng: p.lng }) < 0.15) return toast(`You're already at ${name} 🎉`);
+    if (live.current.pickup && distKm(live.current.pickup, { lat: p.lat, lng: p.lng }) < 0.15) return toast(`You're already at ${name}`);
     choose({ lat: p.lat, lng: p.lng, name }, 'dropoff');
     if (!live.current.pickup) useMyLocation();
     toast(`Destination set: ${name}`);
@@ -421,7 +422,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   if (ride) {
     body = <RideView ride={ride} party={party} profile={profile} payFn={cards.fn} unread={chat.unread} changes={changes}
       onRide={setRide} onChat={() => { chat.clear(); setChatFor({ ride, name: party?.driver_name }); }} onHelp={() => setHelp({ ride })} onDone={resetBooking} onChanges={() => { loadChanges(); loadWallet(); }} />;
-    if (ride.status === 'requested' && !notif) body = <>{body}<div className="notify-card" style={{ marginTop: 12 }}><span className="ic">🔔</span><div className="grow"><b>Turn on notifications</b><div className="small">We&apos;ll tell you the moment a driver accepts, even if you leave the app.</div></div><button className="btn sm" onClick={() => enableNotifications().then(() => setNotif(notificationsOn()))}>Allow</button></div></>;
+    if (ride.status === 'requested' && !notif) body = <>{body}<div className="notify-card" style={{ marginTop: 12 }}><span className="ic"><Icon name="bell" /></span><div className="grow"><b>Turn on notifications</b><div className="small">We&apos;ll tell you the moment a driver accepts, even if you leave the app.</div></div><button className="btn sm" onClick={() => enableNotifications().then(() => setNotif(notificationsOn()))}>Allow</button></div></>;
   } else if (mapPick) {
     const w = mapPick.which;
     body = <>
@@ -435,7 +436,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       <div className="row between"><h2>{ready ? 'Your ride' : 'Where to?'}</h2><span className={`pill ${carsOnline ? 'green live' : ''}`}><span className="dot" />{carsOnline ? `${carsOnline} car${carsOnline > 1 ? 's' : ''} online` : 'No cars online'}</span></div>
       {!ready && promos.length > 0 && <button className="zk-chip" onClick={() => setSheet('zk')}>
         <span className="zk-thumb" style={{ backgroundImage: `url('${/^https?:/.test(promos[0]!.image_url) ? promos[0]!.image_url : `/${promos[0]!.image_url.replace(/^\/+/, '')}`}')` }} />
-        <span className="grow"><b>Zi Kipani around you 🎉</b><span className="tiny">{promos[0]!.title}{promos.length > 1 ? ` + ${promos.length - 1} more` : ''}</span></span><span className="go">›</span></button>}
+        <span className="grow"><b>Zi Kipani around you</b><span className="tiny">{promos[0]!.title}{promos.length > 1 ? ` + ${promos.length - 1} more` : ''}</span></span><span className="go">›</span></button>}
       <div className="locsearch" style={{ marginTop: 14 }}>
         <button className="loc" onClick={() => setSearch('pickup')}><span className="pin a" /><span className="grow"><div className="lbl">Pickup{forOther ? ' (for someone else)' : ''}</div>
           <div className={`val ${pickup ? '' : 'ph'}`}>{pickup ? pickup.name : gps === 'busy' ? <><span className="spin" /> Finding your location…</> : 'Set pickup'}</div></span><span className="edit">{pickup ? 'Change' : ''}</span></button>
@@ -444,11 +445,11 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       </div>
       {gps === 'error' && !pickup && <p className="tiny" style={{ color: '#B3261E', margin: '8px 4px 0' }}>{gpsMsg}</p>}
       {!ready && chips.length > 0 && <><div className="ss-h" style={{ padding: '14px 4px 0' }}>Frequent spots</div>
-        <div className="chips">{chips.map((x, i) => <button key={i} onClick={() => choose(x, !pickup ? 'pickup' : 'dropoff')}>{x.mine ? '⭐' : '🔥'} {x.name}</button>)}</div></>}
+        <div className="chips">{chips.map((x, i) => <button key={i} onClick={() => choose(x, !pickup ? 'pickup' : 'dropoff')}><Icon name={x.mine ? 'star' : 'flame'} size={15} /> {x.name}</button>)}</div></>}
       {!ready && <>
         <div className="quick">
-          {!pickup && <button onClick={() => gps !== 'busy' && useMyLocation()}><span>📍</span><span>My location</span></button>}
-          <button onClick={() => startMapPick(!pickup ? 'pickup' : 'dropoff')}><span>🗺️</span><span>Pin on map</span></button>
+          {!pickup && <button onClick={() => gps !== 'busy' && useMyLocation()}><Icon name="pin" /><span>My location</span></button>}
+          <button onClick={() => startMapPick(!pickup ? 'pickup' : 'dropoff')}><Icon name="map" /><span>Pin on map</span></button>
         </div>
         <p className="tiny muted" style={{ margin: '10px 4px 0' }}>From {money(settings.min_fare)} · {money2(settings.per_km)}/km · {money2(settings.per_min)}/min · counted from {region?.name ?? 'Sterkspruit'} town to your pickup, then to your destination</p>
       </>}
@@ -477,7 +478,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
             <button className={pay === 'cash' ? 'on' : ''} onClick={() => setPay('cash')}>Cash<small>pay driver</small></button>
           </div>
           {wallet.balance > 0 && <label className="wallet-use"><input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} /><span className="grow"><b>Use my Umdriveni wallet</b><span className="tiny muted">{money2(wallet.balance)} available</span></span><b>−{money2(walletUse || Math.min(wallet.balance, quote.fare))}</b></label>}
-          {promo ? <div className="wallet-use on"><span className="ic-gift">🎁</span><span className="grow"><b>Promo {promo.code}</b><span className="tiny muted">{promo.percent}% off this trip{rewardsLeft ? ' · your invite rewards stay for another trip' : ''}</span></span><b>−{money(disc)}</b><button className="link small" style={{ marginLeft: 8 }} onClick={() => { setPromo(null); forget(PROMO_KEY); }}>Remove</button></div>
+          {promo ? <div className="wallet-use on"><span className="ic-gift"><Icon name="gift" /></span><span className="grow"><b>Promo {promo.code}</b><span className="tiny muted">{promo.percent}% off this trip{rewardsLeft ? ' · your invite rewards stay for another trip' : ''}</span></span><b>−{money(disc)}</b><button className="link small" style={{ marginLeft: 8 }} onClick={() => { setPromo(null); forget(PROMO_KEY); }}>Remove</button></div>
             : rewardsLeft > 0 && <label className="wallet-use"><input type="checkbox" checked={useReward} onChange={(e) => setUseReward(e.target.checked)} /><span className="grow"><b>Use an invite reward · {+(rewards?.pct ?? 10)}% off</b><span className="tiny muted">{rewardsLeft} discounted trip{rewardsLeft === 1 ? '' : 's'} from friends who joined</span></span><b>−{money(discountFor(quote.fare, +(rewards?.pct ?? 10)))}</b></label>}
           {!promo && (promoOpen ? <>
             <div className="promo-row"><input className="input" maxLength={20} value={promoText} onChange={(e) => setPromoText(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); applyPromo(promoText); } }} placeholder="Promo code" autoComplete="off" autoCapitalize="characters" autoFocus /><button className="btn sm" onClick={() => applyPromo(promoText)}>Apply</button></div>
@@ -519,19 +520,19 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
           setQuote(null); mapRef.current?.map.setView([+g.center_lat, +g.center_lng], 14);
         }} />}
       {sheet === 'menu' && <RiderMenu name={profile.full_name} onClose={() => setSheet(null)} items={[
-        ['🧾', 'My trips', () => setSheet('trips')],
-        ['👛', `Wallet${wallet.balance ? ` · ${money2(wallet.balance)}` : ''}`, () => setSheet('wallet')],
-        ['🎁', `Invite friends${rewardsLeft ? ` · ${rewardsLeft} discount${rewardsLeft === 1 ? '' : 's'} ready` : ''}`, () => setSheet('invite')],
-        ['💬', 'Help', () => setHelp({ ride: null })],
-        ['🚨', 'SOS: call emergency services', () => setSosOpen(true)],
-        ...(!notif ? [['🔔', 'Turn on notifications', () => enableNotifications().then(() => setNotif(notificationsOn()))] as [string, string, () => void]] : []),
-        ['🎉', `Zi Kipani · what's on${promos.length ? ` (${promos.length})` : ''}`, () => setSheet('zk')],
-        ['👤', 'My profile', () => setSheet('profile')],
-        ...(install ? [['📲', 'Install Umdriveni app', () => { install.prompt(); setInstall(null); }] as [string, string, () => void]]
-          : iosNotInstalled ? [['📲', 'Install: tap Share → Add to Home Screen', () => {}] as [string, string, () => void]] : []),
-        ['🚗', 'Apply to drive', () => { location.href = '/apply'; }],
-        ...(profile.role === 'admin' ? [['🛠️', 'Admin dashboard', () => { location.href = '/admin'; }] as [string, string, () => void]] : []),
-        ['↩️', 'Sign out', () => { if (confirm('Sign out of Umdriveni on this phone?')) signOutEverywhere(); }],
+        ['trips', 'My trips', () => setSheet('trips')],
+        ['wallet', `Wallet${wallet.balance ? ` · ${money2(wallet.balance)}` : ''}`, () => setSheet('wallet')],
+        ['gift', `Invite friends${rewardsLeft ? ` · ${rewardsLeft} discount${rewardsLeft === 1 ? '' : 's'} ready` : ''}`, () => setSheet('invite')],
+        ['help', 'Help', () => setHelp({ ride: null })],
+        ['sos', 'SOS: call emergency services', () => setSosOpen(true)],
+        ...(!notif ? [['bell', 'Turn on notifications', () => enableNotifications().then(() => setNotif(notificationsOn()))] as [IconName, string, () => void]] : []),
+        ['events', `Zi Kipani · what's on${promos.length ? ` (${promos.length})` : ''}`, () => setSheet('zk')],
+        ['user', 'My profile', () => setSheet('profile')],
+        ...(install ? [['install', 'Install Umdriveni app', () => { install.prompt(); setInstall(null); }] as [IconName, string, () => void]]
+          : iosNotInstalled ? [['install', 'Install: tap Share → Add to Home Screen', () => {}] as [IconName, string, () => void]] : []),
+        ['car', 'Apply to drive', () => { location.href = '/apply'; }],
+        ...(profile.role === 'admin' ? [['admin', 'Admin dashboard', () => { location.href = '/admin'; }] as [IconName, string, () => void]] : []),
+        ['signout', 'Sign out', () => { if (confirm('Sign out of Umdriveni on this phone?')) signOutEverywhere(); }],
       ]} />}
       {sheet === 'trips' && <TripsSheet riderId={profile.id} onClose={() => setSheet(null)} onHelp={(r) => { setSheet(null); setHelp({ ride: r }); }} />}
       {sheet === 'wallet' && <WalletSheet userId={profile.id} onClose={() => setSheet(null)} onChanged={() => { loadWallet(); loadChanges(); }} />}

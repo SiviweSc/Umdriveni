@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { ringTimes } from '@/lib/ringtone';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
@@ -256,12 +257,12 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       <>
         <div className="row between"><h2>Hi {first}</h2><span className="plate">{vehicle.plate}</span></div>
         <p className="muted small">{vehicle.color} {vehicle.make} {vehicle.model} · {sizeText(vehicle)} · <button className="link small" onClick={() => setEditCar(true)}>Edit car</button></p>
-        {!notif ? <div className="notify-card" style={{ marginTop: 10 }}><span className="ic">🔔</span><div className="grow"><b>Turn on trip alerts</b><div className="small">Trips go to the nearest driver first, with 3 minutes to accept. You need alerts to go online.</div></div><button className="btn sm" onClick={() => setAlertsAsk(true)}>Turn on</button></div>
-          : <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'center' }}><span className="pill green">🔔 Trip alerts on</span><TestAlertButton /></div>}
+        {!notif ? <div className="notify-card" style={{ marginTop: 10 }}><span className="ic"><Icon name="bell" /></span><div className="grow"><b>Turn on trip alerts</b><div className="small">Trips go to the nearest driver first, with 3 minutes to accept. You need alerts to go online.</div></div><button className="btn sm" onClick={() => setAlertsAsk(true)}>Turn on</button></div>
+          : <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'center' }}><span className="pill green"><Icon name="bell" size={14} /> Trip alerts on</span><TestAlertButton /></div>}
         {gpsError && <div className="notice err" style={{ marginTop: 10 }}>Turn on your phone&apos;s location so riders can find you.</div>}
         {openCases.map((c) => (
           <button key={c.id} className={`case-banner ${c.suspended ? 'sus' : ''}`} onClick={() => setCaseOpen(c.id)}>
-            <span>⚠️</span><span className="grow"><b>{c.suspended ? 'Suspended: ' : 'Notice: '}{c.title}</b><span className="tiny">{daysLeft(c)} day{daysLeft(c) === 1 ? '' : 's'} left to fix it · tap for details</span></span><span>›</span>
+            <Icon name="alert" size={22} /><span className="grow"><b>{c.suspended ? 'Suspended: ' : 'Notice: '}{c.title}</b><span className="tiny">{daysLeft(c)} day{daysLeft(c) === 1 ? '' : 's'} left to fix it · tap for details</span></span><span>›</span>
           </button>
         ))}
         {profile.suspended && !online
@@ -273,7 +274,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
           <div className="stat"><div className="tiny muted">Last 7 days ({earn?.weekTrips ?? 0})</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.week)}</div></div>
         </div>
         {!!earn?.todayTrips && <p className="tiny muted" style={{ marginTop: 8 }}>Cash you kept today {money2(earn.todayCash)}{earn.todayChange ? ` (incl. ${money2(earn.todayChange)} wallet change)` : ''} · {owe >= 0 ? <>hand over to Umdriveni <b>{money2(owe)}</b></> : <>Umdriveni owes you <b>{money2(-owe)}</b></>}</p>}
-        {isSunday(saDate()) && !!earn?.weekTrips && <button className="week-card" onClick={() => setStatement('week')}><span>🗓️</span><span className="grow"><b>Your week is done</b><span className="tiny">See your weekly recap and what&apos;s due</span></span><span>›</span></button>}
+        {isSunday(saDate()) && !!earn?.weekTrips && <button className="week-card" onClick={() => setStatement('week')}><Icon name="calendar" size={22} /><span className="grow"><b>Your week is done</b><span className="tiny">See your weekly recap and what&apos;s due</span></span><span>›</span></button>}
         <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
           <button className="btn sm ghost" onClick={() => setStatement('day')}>My statements</button>
           <button className="btn sm ghost" onClick={() => setShowHelp(true)}>Help &amp; support</button>
@@ -288,7 +289,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
               return (
                 <div key={r.id} className="req">
                   <div className="row between"><b style={{ fontSize: 20 }}>{money(r.est_fare)}</b><span className="small muted">{me ? `${distKm(me, { lat: r.pickup_lat, lng: r.pickup_lng }).toFixed(1)} km away` : ''}</span></div>
-                  <div className="small" style={{ marginTop: 6 }}>🟢 {r.pickup_address}</div>
+                  <div className="small" style={{ marginTop: 6 }}><span className="dot g" /> {r.pickup_address}</div>
                   <div className="small">⬛ {r.dropoff_address}</div>
                   {b && <div className="row" style={{ gap: 10, marginTop: 8 }}>{b.photo ? <img className="avatar sm photo" src={b.photo} alt="" /> : <div className="avatar sm">{(b.first_name || 'R')[0]}</div>}<div className="tiny"><b>{b.first_name || 'Rider'}</b><br /><BadgeLine b={b} /></div></div>}
                   {r.for_name && <div className="tiny" style={{ marginTop: 4, fontWeight: 700, color: 'var(--green)' }}>For {r.for_name}</div>}

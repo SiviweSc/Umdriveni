@@ -47,7 +47,7 @@ export function myFrequentSpots(trips: TripPoints[], max = 5): Spot[] {
 }
 
 export const normName = (t?: string | null) => (t || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-export const PLACE_ICON: Record<string, string> = { 'Hospital': '🏥', 'Clinic / hospital': '🏥', 'Clinic': '🩺', 'School': '🏫', 'Shopping centre': '🛍️', 'Shop': '🛍️', 'Takeaway': '🍗', 'Restaurant / café': '🍽️', 'Supermarket': '🛒', 'Church': '⛪', 'Government office': '🏛️', 'Bank / ATM': '🏦', 'Taxi rank': '🚕', 'Filling station': '⛽', 'Village / area': '🏘️', 'Pharmacy': '💊', 'Police station': '👮', 'Post office': '📮', 'Hotel / guest house': '🏨', 'Car wash / garage': '🔧', 'Business': '🏢', 'Other': '📍' };
+export const PLACE_ICON: Record<string, string> = { 'Hospital': 'hospital', 'Clinic / hospital': 'hospital', 'Clinic': 'clinic', 'School': 'school', 'Shopping centre': 'shop', 'Shop': 'shop', 'Takeaway': 'food', 'Restaurant / café': 'food', 'Supermarket': 'cart', 'Church': 'church', 'Government office': 'civic', 'Bank / ATM': 'bank', 'Taxi rank': 'taxi', 'Filling station': 'fuel', 'Village / area': 'homes', 'Pharmacy': 'pill', 'Police station': 'police', 'Post office': 'post', 'Hotel / guest house': 'hotel', 'Car wash / garage': 'tools', 'Business': 'office', 'Other': 'pin' };
 
 /** Instant search over our own lists: exact name, then starts-with, then word matches; Umdriveni's own places first. */
 export function matchLocal(q: string, list: Spot[]): Spot[] {
@@ -65,7 +65,7 @@ export function matchLocal(q: string, list: Spot[]): Spot[] {
     if (score && p.popular) score += 4;
     return { p, score };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score)
-    .map(({ p }) => ({ lat: p.lat, lng: p.lng, name: p.name, sub: p.sub || p.category || '', icon: p.icon || PLACE_ICON[p.category ?? ''] || '📍', own: p.own }));
+    .map(({ p }) => ({ lat: p.lat, lng: p.lng, name: p.name, sub: p.sub || p.category || '', icon: p.icon || PLACE_ICON[p.category ?? ''] || 'pin', own: p.own }));
 }
 
 /** Drop near-duplicates: same name within 300 m, or anything within 50 m. */

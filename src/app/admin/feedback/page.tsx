@@ -52,7 +52,7 @@ export default function FeedbackPage() {
               {!data.rides.some(aboutRider) && <p className="muted small">Nothing here.</p>}
             </div></div>
           </div>
-        ) : <div className="panel"><p className="muted">{tab === 'open' ? 'Nothing needs attention right now. 🎉' : 'No comments or low ratings yet.'}</p></div>
+        ) : <div className="panel"><p className="muted">{tab === 'open' ? 'Nothing needs attention right now.' : 'No comments or low ratings yet.'}</p></div>
       )}
     </>
   );

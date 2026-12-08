@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { startRing } from '@/lib/ringtone';
 import { useEffect, useState } from 'react';
 import { money } from '@/lib/money';
@@ -51,7 +52,7 @@ export function OfferSheet({ ride, me, busy, onAccept, onPass }: {
         {!passing ? <>
           <button className="btn sun block big" disabled={busy || left <= 0} onClick={onAccept}>{busy ? 'Accepting…' : 'Accept trip'}</button>
           <button className="btn ghost block" style={{ marginTop: 10 }} disabled={busy} onClick={() => setPassing(true)}>Pass to another driver</button>
-          {!silent && left > 0 && <button className="link small" style={{ display: 'block', margin: '10px auto 0' }} onClick={() => setSilent(true)}>🔇 Silence the ring</button>}
+          {!silent && left > 0 && <button className="link small" style={{ display: 'block', margin: '10px auto 0' }} onClick={() => setSilent(true)}><Icon name="bellOff" size={16} /> Silence the ring</button>}
           <p className="tiny muted" style={{ textAlign: 'center', margin: '10px 0 0' }}>{left > 0 ? `If you don't answer in ${left >= 60 ? `${mmss} minutes` : `${left} seconds`}, it goes to the next nearest driver.` : 'Time is up. It has moved to the next driver.'}</p>
         </> : <>
           <div className="small" style={{ fontWeight: 800, marginBottom: 8 }}>Why are you passing? (optional)</div>

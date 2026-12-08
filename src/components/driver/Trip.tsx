@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useState } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { callFn } from '@/lib/api';
@@ -89,8 +90,8 @@ export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onC
         <div className="grow"><b>{name}</b><div className="small muted">{phone}</div>
           {p.for_name && <div className="tiny muted" style={{ marginTop: 2 }}>Booked by {p.rider_name} · {p.rider_phone}</div>}
           {badge && <div className="tiny" style={{ marginTop: 3 }}><BadgeLine b={badge} /></div>}</div>
-        {phone && <a className="circle green" href={`tel:${phone}`} aria-label="Call passenger">📞</a>}
-        {onChat && <button className="circle green chat-btn" onClick={onChat} aria-label="Message passenger">💬{unread > 0 && <span className="badge">{unread}</span>}</button>}
+        {phone && <a className="circle green" href={`tel:${phone}`} aria-label="Call passenger"><Icon name="phone" /></a>}
+        {onChat && <button className="circle green chat-btn" onClick={onChat} aria-label="Message passenger"><Icon name="chat" />{unread > 0 && <span className="badge">{unread}</span>}</button>}
       </div>
       {p.rider_photo && !ride.for_name && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>Check the rider matches their photo before they get in.</p>}
       <div style={{ marginTop: 14 }}>
@@ -102,13 +103,13 @@ export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onC
       </div>
       {disc > 0 && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>You still earn on the full {money(ride.est_fare)}. The {money(disc)} discount comes off Umdriveni&apos;s share, not yours.</p>}
       {ride.status !== 'in_progress' && (!due
-        ? <div className="pay-panel ok"><span>🛡️</span><div><b>Nothing to collect</b><div className="small">Covered by the rider&apos;s wallet{disc > 0 ? ' and discount' : ''}.</div></div></div>
+        ? <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Nothing to collect</b><div className="small">Covered by the rider&apos;s wallet{disc > 0 ? ' and discount' : ''}.</div></div></div>
         : ride.payment_method === 'card'
           ? (ride.pay_status === 'paid'
-            ? <div className="pay-panel ok"><span>🛡️</span><div><b>Paid by card ✓ {money(ride.paid_amount ?? due)}</b><div className="small">Don&apos;t take cash for this trip.</div></div></div>
-            : <div className="pay-panel due"><span>💳</span><div className="grow"><b>Waiting for card payment · {money(due)}</b><div className="small">The rider pays in their app. You can start once it&apos;s paid. If their card doesn&apos;t work, they can switch to cash.</div>
+            ? <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Paid by card ✓ {money(ride.paid_amount ?? due)}</b><div className="small">Don&apos;t take cash for this trip.</div></div></div>
+            : <div className="pay-panel due"><Icon name="card" size={22} /><div className="grow"><b>Waiting for card payment · {money(due)}</b><div className="small">The rider pays in their app. You can start once it&apos;s paid. If their card doesn&apos;t work, they can switch to cash.</div>
                 <button className="link small" style={{ marginTop: 6 }} onClick={check}>Check payment</button></div></div>)
-          : <div className={`pay-panel ${ride.status === 'arrived' ? 'due' : ''}`}><span>💵</span><div className="grow"><b>Collect {money(due)} cash before you start</b>
+          : <div className={`pay-panel ${ride.status === 'arrived' ? 'due' : ''}`}><Icon name="cash" size={22} /><div className="grow"><b>Collect {money(due)} cash before you start</b>
               {Number(ride.wallet_applied) > 0 && <div className="tiny">{money2(ride.wallet_applied)} already paid from the rider&apos;s wallet.</div>}
               {ride.status === 'arrived' && <>
                 <div className="small" style={{ marginTop: 8, fontWeight: 700 }}>Cash you received</div>

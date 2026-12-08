@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useState } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { enableNotifications, isIOS, isStandalone, notificationsOn, pushSupported } from '@/lib/session';
@@ -23,7 +24,7 @@ export function TestAlertButton({ className = 'btn sm ghost' }: { className?: st
       setBusy(false);
       if (error) return toast(errorText(error), true);
       toast('Test alert sent. It should pop up in a few seconds. If it doesn\'t, alerts are not reaching this phone.');
-    }}>{busy ? 'Sending…' : '🔔 Send me a test alert'}</button>
+    }}>{busy ? 'Sending…' : <><Icon name="bell" size={16} /> Send me a test alert</>}</button>
   );
 }
 
@@ -43,13 +44,13 @@ export function AlertsSheet({ onReady, onSkip, onClose }: { onReady: () => void;
   return (
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="menu">
-        <h3 style={{ fontSize: 21 }}>🔔 Turn on trip alerts</h3>
+        <h3 style={{ fontSize: 21 }}><Icon name="bell" size={22} /> Turn on trip alerts</h3>
         <p className="small" style={{ margin: '6px 0 14px' }}>New trips are offered to <b>the nearest driver first</b>, and you have <b>3 minutes</b> to accept. The alert rings on your phone even when Umdriveni is closed or the screen is off. Without it, trips go to other drivers.</p>
         {state === 'ask' && <button className="btn block big" onClick={turnOn}>Allow alerts</button>}
         {state === 'blocked' && <>
           <div className="notice err" style={{ marginBottom: 12 }}>This phone has <b>blocked</b> Umdriveni alerts. Unblock them:</div>
           {android ? <ol className="steps-list small">
-            <li>Tap the <b>🔒 lock</b> (or ⓘ) left of the address at the top of Chrome.</li>
+            <li>Tap the <b>lock</b> <Icon name="lock" size={14} /> (or ⓘ) left of the address at the top of Chrome.</li>
             <li>Tap <b>Permissions</b> (or <b>Site settings</b>) → <b>Notifications</b> → <b>Allow</b>.</li>
             <li>Come back here and tap <b>I&apos;ve allowed them</b>.</li>
           </ol> : <ol className="steps-list small">
@@ -69,7 +70,7 @@ export function AlertsSheet({ onReady, onSkip, onClose }: { onReady: () => void;
         </>}
         {state === 'none' && <div className="notice" style={{ marginBottom: 12 }}>This browser can&apos;t show alerts. Open <b>umdriveni.app/driver</b> in <b>Google Chrome</b> on this phone.</div>}
         {state === 'on' && <><div className="notice ok" style={{ marginBottom: 10 }}>✓ Alerts are on for this phone.</div>
-          {android && <p className="tiny muted" style={{ margin: '0 0 10px' }}>Tip: give trip alerts a ringtone. When the test alert arrives, press and hold it → ⚙️ settings → <b>Sound</b> → pick a loud ringtone, and switch on <b>Override Do Not Disturb</b> if you see it.</p>}<TestAlertButton className="btn ghost block" /><button className="btn block" style={{ marginTop: 8 }} onClick={onReady}>Go online</button></>}
+          {android && <p className="tiny muted" style={{ margin: '0 0 10px' }}>Tip: give trip alerts a ringtone. When the test alert arrives, press and hold it → settings <Icon name="settings" size={13} /> → <b>Sound</b> → pick a loud ringtone, and switch on <b>Override Do Not Disturb</b> if you see it.</p>}<TestAlertButton className="btn ghost block" /><button className="btn block" style={{ marginTop: 8 }} onClick={onReady}>Go online</button></>}
         {msg && state !== 'on' && <p className="tiny" style={{ color: '#B3261E', marginTop: 8 }}>{msg}</p>}
         {onSkip && (state === 'install' || state === 'none') && <button className="btn ghost block" style={{ marginTop: 10 }} onClick={onSkip}>Go online anyway (keep this screen open)</button>}
         <button className="link small" style={{ display: 'block', margin: '12px auto 0' }} onClick={onClose}>Not now</button>

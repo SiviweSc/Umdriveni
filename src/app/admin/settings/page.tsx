@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useEffect, useState, type FormEvent } from 'react';
 import { useAdmin } from '@/lib/admin-context';
 import { errorText, SUPABASE_URL, supabase } from '@/lib/supabase';
@@ -314,7 +315,7 @@ function DispatchPanel({ settings }: { settings: Settings }) {
         <p className="tiny muted" style={{ margin: 0 }}>SMS uses BulkSMS. It stays off until the BulkSMS secrets are added in Supabase (see the README); each SMS costs about 25c to 35c.</p>
         <div><button className="btn">Save</button></div>
       </form>
-      <h4 style={{ margin: '18px 0 6px' }}>🔔 Driver phones that ring for trips</h4>
+      <h4 style={{ margin: '18px 0 6px' }}><Icon name="bell" size={17} /> Driver phones that ring for trips</h4>
       {!phones ? <p className="small muted">Loading…</p> : <div className="stack" style={{ gap: 4 }}>
         {phones.map((d) => <div key={d.id} className="kv"><span>{d.name}</span><b>
           {d.phones > 0 ? <span className="pill green">App alerts on · {d.phones} phone{d.phones > 1 ? 's' : ''}</span> : <span className="pill amber">No app alerts: ask them to tap Allow</span>}

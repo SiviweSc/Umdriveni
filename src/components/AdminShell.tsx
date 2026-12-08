@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -31,23 +32,27 @@ const SCREENS: { href: string; label: string; partnerLabel?: string; partner?: b
 const PARTNER_ORDER = ['/admin/sos', '/admin/earnings', '/admin/statements', '/admin/requests', '/admin/live', '/admin/rides', '/admin/drivers', '/admin/feedback', '/admin/cars', '/admin/places'];
 
 /** Open SOS alerts, live. Rings every 4 seconds while any is open, on every admin page. */
-function useOpenSos(enabled: boolean) {
-  const [open, setOpen] = useState(0);
+function useOpenSos(enabled: boolean, onSosPage: boolean) {
+  const [openIds, setOpenIds] = useState<string[]>([]);
+  const [silenced, setSilenced] = useState<string[]>([]);
   useEffect(() => {
     if (!enabled) return;
     const sb = supabase();
-    const load = () => sb.from('sos_alerts').select('id', { count: 'exact', head: true }).is('resolved_at', null).eq('is_test', false).then(({ count }) => setOpen(count ?? 0));
+    const load = () => sb.from('sos_alerts').select('id').is('resolved_at', null).eq('is_test', false).then(({ data }) => setOpenIds(((data as { id: string }[] | null) ?? []).map((x) => x.id)));
     load();
     const ch = sb.channel('sos-admin').on('postgres_changes', { event: '*', schema: 'public', table: 'sos_alerts' }, load).subscribe();
     const iv = setInterval(load, 30000);
     return () => { sb.removeChannel(ch); clearInterval(iv); };
   }, [enabled]);
-  // an open SOS: siren until it's handled
+  // the siren: rings for any open SOS nobody silenced, and stops while you're on the SOS page dealing with it
+  const loud = openIds.filter((id) => !silenced.includes(id)).length;
   useEffect(() => {
-    if (!open) return;
+    if (!loud || onSosPage) return;
     return startRing('sos', 600);
-  }, [open]);
-  return open;
+  }, [loud, onSosPage]);
+  // opening the SOS page counts as answering: the siren stays off for those alerts afterwards
+  useEffect(() => { if (onSosPage && openIds.length) setSilenced((s) => [...new Set([...s, ...openIds])]); }, [onSosPage, openIds]);
+  return { open: openIds.length, ringing: loud > 0 && !onSosPage, silence: () => setSilenced((s) => [...new Set([...s, ...openIds])]) };
 }
 
 /**
@@ -87,8 +92,9 @@ function useRequestRing(enabled: boolean, region: string, sosOpen: boolean) {
 export function AdminShell({ children }: { children: ReactNode }) {
   const a = useAdmin();
   const path = usePathname();
-  const sos = useOpenSos(a.status === 'ready');
-  const ring = useRequestRing(a.status === 'ready', a.region, sos > 0);
+  const sosState = useOpenSos(a.status === 'ready', path === '/admin/sos');
+  const sos = sosState.open;
+  const ring = useRequestRing(a.status === 'ready', a.region, sosState.ringing);
 
   if (a.status === 'loading') return <div className="auth"><div className="auth-card"><Mark /><p className="muted" style={{ marginTop: 14 }}>Loading…</p></div></div>;
   if (a.status === 'signed-out') return <SignIn />;
@@ -123,12 +129,12 @@ export function AdminShell({ children }: { children: ReactNode }) {
         </div>
       </header>
       {ring.ringing.length > 0 && <div className="ring-banner" role="alert">
-        <span className="ring-bell">🔔</span>
+        <span className="ring-bell"><Icon name="bell" size={22} /></span>
         <span className="grow"><b>New ride request{ring.ringing.length > 1 ? `s (${ring.ringing.length})` : ''}</b> · R{Math.round(Number(ring.ringing[0]?.fare || 0))} from {ring.ringing[0]?.pickup}</span>
         <Link className="btn sm" href="/admin/requests" onClick={ring.silence}>Answer</Link>
-        <button className="btn sm ghost" onClick={ring.silence}>🔇 Silence</button>
+        <button className="btn sm ghost" onClick={ring.silence}><Icon name="bellOff" size={15} /> Silence</button>
       </div>}
-      {sos > 0 && path !== '/admin/sos' && <div className="sos-banner" role="alert">🚨 {sos} open SOS alert{sos > 1 ? 's' : ''}. Someone pressed the panic button. <Link href="/admin/sos">Open SOS alerts now</Link></div>}
+      {sos > 0 && path !== '/admin/sos' && <div className="sos-banner" role="alert"><Icon name="sos" size={18} /> {sos} open SOS alert{sos > 1 ? 's' : ''}. Someone pressed the panic button. <Link href="/admin/sos">Open SOS alerts now</Link>{sosState.ringing && <button className="sos-silence" onClick={sosState.silence}><Icon name="bellOff" size={15} /> Silence siren</button>}</div>}
       <div className="admin">
         <nav className="side" aria-label="Admin">
           {screens.map((s) => (

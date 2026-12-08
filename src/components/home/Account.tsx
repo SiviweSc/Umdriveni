@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { adultMaxDate, callFn, uploadPhoto } from '@/lib/api';
@@ -120,7 +121,7 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
         <div className="field"><label htmlFor="em">Email</label><input id="em" className="input" name="email" type="email" required autoComplete="username" inputMode="email" defaultValue={params.get('email') ?? ''} /></div>
         {reg && who === 'rider' && <div className="field"><label htmlFor="rc">Friend&apos;s invite code <span className="muted">(optional)</span></label>
           <input id="rc" className="input" name="ref_code" maxLength={20} autoComplete="off" style={{ textTransform: 'uppercase', letterSpacing: '.08em' }} defaultValue={ref} placeholder="e.g. THANDOK7QX" />
-          {ref && <div className="tiny" style={{ marginTop: 4, color: 'var(--green)', fontWeight: 700 }}>🎁 You were invited by a friend. They get a discount when you join.</div>}</div>}
+          {ref && <div className="tiny" style={{ marginTop: 4, color: 'var(--green)', fontWeight: 700 }}><Icon name="gift" size={15} /> You were invited by a friend. They get a discount when you join.</div>}</div>}
         {who === 'partner' && <div className="field"><label htmlFor="ic">Invite code</label><input id="ic" className="input" name="invite_code" required maxLength={12} autoComplete="off" style={{ textTransform: 'uppercase', letterSpacing: '.12em' }} defaultValue={params.get('code') ?? ''} placeholder="6 letters / numbers" /></div>}
         <div className="field"><label htmlFor="pw">Password</label><input id="pw" className="input" name="password" type="password" required minLength={reg ? 8 : 6} maxLength={72} autoComplete={reg ? 'new-password' : 'current-password'} placeholder={reg ? 'At least 8 characters' : undefined} /></div>
         {msg && <div className={`notice ${msg.k}`} style={{ marginBottom: 14 }} role="alert">{msg.t}</div>}
@@ -220,8 +221,8 @@ export function PhotoStep({ profile, onDone }: { profile: Profile; onDone: () =>
       <p className="muted" style={{ margin: '0 0 18px', fontWeight: 600 }}>Your driver sees your photo when they arrive, so they know it&apos;s you. It&apos;s optional: you can skip it and add one later under My profile.</p>
       <div className="photo-pick">{busy ? <div className="avatar xl"><span className="spin" /></div> : <Avatar url={url} name={profile.full_name} xl />}
         <div className="row" style={{ gap: 8, marginTop: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-          <label className="btn ghost sm">📷 Take a selfie<input type="file" accept="image/*" capture="user" hidden onChange={(e) => pick(e.target.files?.[0])} /></label>
-          <label className="btn ghost sm">🖼️ Choose from gallery<input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} /></label>
+          <label className="btn ghost sm"><Icon name="camera" size={16} /> Take a selfie<input type="file" accept="image/*" capture="user" hidden onChange={(e) => pick(e.target.files?.[0])} /></label>
+          <label className="btn ghost sm"><Icon name="image" size={16} /> Choose from gallery<input type="file" accept="image/*" hidden onChange={(e) => pick(e.target.files?.[0])} /></label>
         </div></div>
       <ul className="tips small muted"><li>Show your face clearly</li><li>No sunglasses, no group photos</li></ul>
       <button className="btn block" disabled={!url || busy} onClick={save}>Continue</button>

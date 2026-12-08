@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useEffect, useState, type ReactNode } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { HELP_WA, helpStatus, type HelpHours } from '@/lib/help';
@@ -64,7 +65,7 @@ export function HelpCentre({ profile, hours, startRide, onChat, onSos, onClose }
   const s = stack[stack.length - 1]!;
   const go = (x: Screen) => setStack((l) => [...l, x]);
   const back = () => setStack((l) => (l.length > 1 ? l.slice(0, -1) : l));
-  const done = (msg = 'Glad that helped 👍') => { onClose(); toast(msg); };
+  const done = (msg = 'Glad that helped') => { onClose(); toast(msg); };
 
   useEffect(() => {
     sb.from('rides').select('*').eq('rider_id', profile.id).order('requested_at', { ascending: false }).limit(20).then(({ data }) => setTrips((data as Ride[]) ?? []));
@@ -99,7 +100,7 @@ export function HelpCentre({ profile, hours, startRide, onChat, onSos, onClose }
       <div className="stack tight">
         {!show ? <p className="muted small">Loading your trips…</p> : show.length ? show.map((r) => (
           <button key={r.id} className="help-trip" onClick={() => go({ k: 'trip', r })}>
-            <div className="help-car">🚗</div>
+            <div className="help-car"><Icon name="car" size={30} /></div>
             <div className="grow"><b>{r.dropoff_address}</b><div className="small muted">{when(r.requested_at)} · {statusText(r)}</div><div className="small">{money(paid(r))}</div></div><span className="muted">›</span>
           </button>)) : <p className="muted small">No trips yet. Choose a topic below.</p>}
         {!s.all && (trips?.length ?? 0) > 3 && <button className="btn ghost sm" onClick={() => setStack((l) => [...l.slice(0, -1), { k: 'home', all: true }])}>See all trips</button>}
@@ -170,7 +171,7 @@ function TripAnswer({ r, k, title, party: p, onChat, resolved, officeBtn, onRate
   const [comment, setComment] = useState(r.rider_comment ?? '');
   const [busy, setBusy] = useState(false);
   const chat = chatOpenFor(r);
-  const msgBtn = <button className="btn block" onClick={() => onChat(r, p.driver_name)}>💬 Message {first}</button>;
+  const msgBtn = <button className="btn block" onClick={() => onChat(r, p.driver_name)}><Icon name="chat" size={18} /> Message {first}</button>;
   let content: ReactNode, agent = false, noResolve = false;
   if (k === 'lost') {
     content = chat ? <><p>The quickest way to get it back is to message <b>{first}</b> directly. Say what you left and where you can meet. Drivers usually reply within the hour.</p>{msgBtn}
@@ -222,7 +223,7 @@ function TripAnswer({ r, k, title, party: p, onChat, resolved, officeBtn, onRate
       : <p>Cancelled trips are <b>not charged</b>. If your card shows money for this trip, it is a pending hold. Your bank releases it within 5–7 working days.</p>;
   } else if (k === 'find-driver') {
     content = <><p>Message or call your driver from here. Share a landmark (a shop, the colour of a gate).</p>
-      <div className="grid2 tight">{chat && msgBtn}{p.driver_phone && <a className="btn ghost" href={`tel:${p.driver_phone}`}>📞 Call</a>}</div></>;
+      <div className="grid2 tight">{chat && msgBtn}{p.driver_phone && <a className="btn ghost" href={`tel:${p.driver_phone}`}><Icon name="phone" size={18} /> Call</a>}</div></>;
   } else { agent = true; content = <p>Tell us what happened and someone at the office will help you.</p>; }
   return <><div className="help-body">{content}</div>{agent ? officeBtn(r, title) : noResolve ? null : resolved(r, title)}</>;
 }

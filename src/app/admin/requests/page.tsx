@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import { useAdmin } from '@/lib/admin-context';
 import { errorText, supabase } from '@/lib/supabase';
@@ -123,10 +124,10 @@ export default function RequestsPage() {
                     </>}
                   </div>
                   {r.dispatch_status === 'auto' ? (
-                    <div className="dispatch-line">🤖 {now ? <><b>Offered to {nameOf(now.driver_id)}</b>{now.distance_km != null ? ` (${Number(now.distance_km).toFixed(1)} km away)` : ''} · {timeLeft(now.expires_at)} left · {now.push_sent == null ? 'sending alert…' : now.push_sent > 0 ? `🔔 rang ${now.push_sent} phone${now.push_sent > 1 ? 's' : ''}` : '🔕 no app alerts on'}{now.sms_status === 'sent' ? ' · SMS sent' : now.sms_status === 'failed' ? ' · SMS failed' : ''} · {WA_TEXT[now.whatsapp_status ?? ''] ?? 'WhatsApp…'}</> : 'Finding the nearest driver…'}
+                    <div className="dispatch-line"><Icon name="bot" size={16} /> {now ? <><b>Offered to {nameOf(now.driver_id)}</b>{now.distance_km != null ? ` (${Number(now.distance_km).toFixed(1)} km away)` : ''} · {timeLeft(now.expires_at)} left · {now.push_sent == null ? 'sending alert…' : now.push_sent > 0 ? `rang ${now.push_sent} phone${now.push_sent > 1 ? 's' : ''}` : 'no app alerts on'}{now.sms_status === 'sent' ? ' · SMS sent' : now.sms_status === 'failed' ? ' · SMS failed' : ''} · {WA_TEXT[now.whatsapp_status ?? ''] ?? 'WhatsApp…'}</> : 'Finding the nearest driver…'}
                       <span className="grow" /><button className="btn sm ghost" onClick={() => redispatch(r.id, false)}>Next driver</button><button className="btn sm ghost" onClick={() => redispatch(r.id, true)}>Open to all</button></div>
                   ) : (
-                    <div className="dispatch-line open">📣 <b>Open to all drivers</b>{tries.length ? ` after ${tries.length} driver${tries.length === 1 ? '' : 's'} didn't take it` : ''}. First to accept gets it, or assign one below.</div>
+                    <div className="dispatch-line open"><Icon name="megaphone" size={16} /> <b>Open to all drivers</b>{tries.length ? ` after ${tries.length} driver${tries.length === 1 ? '' : 's'} didn't take it` : ''}. First to accept gets it, or assign one below.</div>
                   )}
                   {tries.filter((o) => o.status !== 'pending').length > 0 && <div className="tries">{tries.filter((o) => o.status !== 'pending').map((o) => <span key={o.id} title={o.whatsapp_error ?? ''}>{nameOf(o.driver_id)}: {OFFER_TEXT[o.status] ?? o.status}{o.reason ? ` (${o.reason})` : ''}</span>)}</div>}
                   <div className="small" style={{ fontWeight: 800, marginTop: 12 }}>Send to a driver</div>

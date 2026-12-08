@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAdmin } from '@/lib/admin-context';
@@ -67,7 +68,7 @@ export default function ApplicationsPage() {
               {x.experience && <p className="small" style={{ margin: '10px 0 0' }}><span className="muted">Experience:</span> {x.experience}</p>}
               <p className="small" style={{ margin: '6px 0 0' }}><span className="muted">Address:</span> {x.address || '—'}</p>
               <div className="chips" style={{ marginTop: 10 }}>
-                {Object.entries(FILES).filter(([k]) => x.files?.[k]).map(([k, l]) => <button key={k} onClick={() => openPrivateFile('driver-applications', x.files[k]!).catch((er) => toast(errorText(er), true))}>📄 {l}</button>)}
+                {Object.entries(FILES).filter(([k]) => x.files?.[k]).map(([k, l]) => <button key={k} onClick={() => openPrivateFile('driver-applications', x.files[k]!).catch((er) => toast(errorText(er), true))}><Icon name="doc" size={15} /> {l}</button>)}
               </div>
               <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
                 <select className="input" style={{ maxWidth: 220 }} value={e.status} onChange={(ev) => set({ status: ev.target.value as DriverApplication['status'] })} aria-label="Status">{Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>

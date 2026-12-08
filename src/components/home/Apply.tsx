@@ -1,4 +1,5 @@
 'use client';
+import { Icon } from '@/components/Icon';
 import { useRef, useState, type FormEvent } from 'react';
 import { adultMaxDate, shrinkImage } from '@/lib/api';
 import { errorText, supabase } from '@/lib/supabase';
@@ -15,7 +16,7 @@ const YesNo = ({ name, label }: { name: string; label: string }) => (
 /** A file picker row. Kept outside Apply so the chosen file survives re-renders. */
 function Upload({ name, label, hint, docs = false, optional = false, chosen, onPick }: { name: string; label: string; hint: string; docs?: boolean; optional?: boolean; chosen?: string; onPick: (name: string, file: string) => void }) {
   return (
-    <label className="upload"><span className="ic">📄</span><span className="grow"><b>{label}</b><span className="tiny muted">{hint}</span><span className="tiny fname">{chosen ? `✓ ${chosen}` : ''}</span></span>
+    <label className="upload"><span className="ic"><Icon name="doc" /></span><span className="grow"><b>{label}</b><span className="tiny muted">{hint}</span><span className="tiny fname">{chosen ? `✓ ${chosen}` : ''}</span></span>
       <input type="file" name={name} accept={docs ? '.pdf,.doc,.docx,image/*' : '.pdf,image/*'} required={!optional} onChange={(e) => onPick(name, e.target.files?.[0]?.name ?? '')} />
       <span className="btn sm ghost">Choose</span></label>
   );
@@ -71,7 +72,7 @@ export function Apply() {
         <div className="apply-steps"><span><b>1</b>Apply online</span><span><b>2</b>We check your documents</span><span><b>3</b>Interview</span><span><b>4</b>Start driving</span></div>
       </section>
       {done ? (
-        <div className="apply-done">🛡️<h2>Thank you, we&apos;ve got your application</h2>
+        <div className="apply-done"><Icon name="shield" size={44} /><h2>Thank you, we&apos;ve got your application</h2>
           <p>We&apos;ll check your documents and criminal record. If your application is successful, we&apos;ll contact you on {done} to set up an <b>interview</b>.</p>
           <p className="small muted">Questions? WhatsApp us on <a href="https://wa.me/27645309892" target="_blank" rel="noopener">{HELP_WA_SHOW}</a>.</p>
           <a className="btn" href="/">Back to Umdriveni</a></div>

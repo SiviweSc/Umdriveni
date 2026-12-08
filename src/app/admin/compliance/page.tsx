@@ -140,7 +140,7 @@ export default function CompliancePage() {
                     </div>
                   </div>
                 );
-              }) : <p className="muted small">Nothing to report. 👍</p>}
+              }) : <p className="muted small">Nothing to report.</p>}
             </div>
           </div>
 
