@@ -130,7 +130,7 @@ export function Apply() {
           </div>
 
           <label className="check" style={{ marginTop: 16 }}><input type="checkbox" name="declaration" required /><span>The information I gave is true. I understand that a false answer means my application is cancelled.</span></label>
-          <p className="tiny muted" style={{ margin: '8px 2px 0' }}>We use your information only to assess your application. See our <a href="/privacy.html" target="_blank">Privacy notice</a>.</p>
+          <p className="tiny muted" style={{ margin: '8px 2px 0' }}>We use your information only to assess your application. See our <a href="/privacy" target="_blank">Privacy notice</a>.</p>
           <div id="apMsg">{msg && <div className="notice err" style={{ marginTop: 14 }} role="alert">{msg}</div>}</div>
           <button className="btn block" style={{ marginTop: 14 }} disabled={busy}>{busy ? 'Sending your application…' : 'Submit application'}</button>
         </form>

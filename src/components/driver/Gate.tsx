@@ -119,7 +119,7 @@ export function TermsGate({ onDone }: { onDone: () => void }) {
         <li><b>Respect</b> riders and their property. Accounts can be suspended for unsafe or dishonest behaviour.</li>
         <li><b>Your information</b> (name, phone, location while online, trips) is used to run rides and is protected under POPIA.</li>
       </ul>
-      <p className="small" style={{ margin: '12px 0' }}>Read the full <a href="/terms.html" target="_blank" rel="noopener" className="link">Terms of use</a> and <a href="/privacy.html" target="_blank" rel="noopener" className="link">Privacy notice</a>.</p>
+      <p className="small" style={{ margin: '12px 0' }}>Read the full <a href="/terms.html" target="_blank" rel="noopener" className="link">Terms of use</a> and <a href="/privacy" target="_blank" rel="noopener" className="link">Privacy notice</a>.</p>
       <label className="agree"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> <span>I have read and accept the Terms of use and Privacy notice.</span></label>
       {msg && <div className="notice err" style={{ marginTop: 10 }}>{msg}</div>}
       <button className="btn block" style={{ marginTop: 16 }} disabled={!ok}>Accept and continue</button>

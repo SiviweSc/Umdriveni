@@ -35,6 +35,15 @@ const securityHeaders = [
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // short public addresses for the legal pages (Google Play links to https://www.umdriveni.app/privacy)
+  async rewrites() {
+    return [
+      { source: '/privacy', destination: '/privacy.html' },
+      { source: '/terms', destination: '/terms.html' },
+      { source: '/delete-account', destination: '/delete-account.html' },
+      { source: '/delete-data', destination: '/delete-data.html' },
+    ];
+  },
   poweredByHeader: false,
   async headers() {
     return [

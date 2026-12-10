@@ -176,13 +176,13 @@ export function ProfileSheet({ profile, onClose, onSaved }: { profile: Profile; 
         <div className="field"><label htmlFor="pw2">Type it again</label><input id="pw2" className="input" type="password" value={pw2} onChange={(e) => setPw2(e.target.value)} minLength={8} autoComplete="new-password" /></div>
       </details>
       <button className="btn block" style={{ marginTop: 14 }} disabled={busy} onClick={save}>Save changes</button>
-      <p className="tiny muted" style={{ textAlign: 'center', marginTop: 12 }}><a href="/privacy.html" target="_blank" className="link">Privacy</a> · <a href="/terms.html" target="_blank" className="link">Terms</a> · <button type="button" className="link" style={{ color: '#B3261E' }} onClick={() => setDel(true)}>Delete my account</button></p>
+      <p className="tiny muted" style={{ textAlign: 'center', marginTop: 12 }}><a href="/privacy" target="_blank" className="link">Privacy</a> · <a href="/terms.html" target="_blank" className="link">Terms</a> · <button type="button" className="link" style={{ color: '#B3261E' }} onClick={() => setDel(true)}>Delete my account</button></p>
     </Sheet>
   );
 }
 
 /** Permanent account deletion (Google Play and POPIA). */
-function DeleteAccount({ onClose }: { onClose: () => void }) {
+export function DeleteAccount({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const [c, setC] = useState(''), [busy, setBusy] = useState(false);
   const go = async () => {

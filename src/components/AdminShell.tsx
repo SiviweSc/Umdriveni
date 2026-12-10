@@ -38,6 +38,7 @@ const GROUPS: Group[] = [
   ] },
   { id: 'riders', label: 'Riders & marketing', icon: 'users', screens: [
     { href: '/admin/riders', label: 'Riders' },
+    { href: '/admin/data-requests', label: 'Data deletion requests' },
     { href: '/admin/promo-codes', label: 'Invites & promo codes' },
     { href: '/admin/posters', label: 'Zi Kipani posters' },
   ] },

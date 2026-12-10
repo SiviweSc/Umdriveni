@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Delete some of your data — Umdriveni</title>
+  <meta name="description" content="Ask Umdriveni to delete some of your personal information without deleting your account.">
+  <link rel="canonical" href="https://www.umdriveni.app/delete-data">
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/favicon.ico" sizes="48x48">
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@500;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/legal.css?v=23">
+  <style>
+    form{display:grid;gap:14px;margin-top:6px}
+    label,legend{font-weight:700;font-size:14px}
+    input[type=text],input[type=email],select,textarea{width:100%;padding:13px 14px;border:1.5px solid #E4E0D5;border-radius:14px;font:inherit;background:#fff;box-sizing:border-box}
+    textarea{min-height:90px;resize:vertical}
+    fieldset{border:0;padding:0;margin:0}
+    .ck{display:flex;gap:10px;align-items:flex-start;font-weight:500;padding:6px 0}
+    .ck input{width:20px;height:20px;margin-top:2px;accent-color:#1F5A43;flex:none}
+    button{border:0;cursor:pointer;font:inherit}
+    .go{background:#1F5A43;color:#fff;padding:14px 22px;border-radius:999px;font-weight:800}
+    .go:disabled{opacity:.6}
+    #msg{font-weight:700;min-height:1.4em}
+    #msg.err{color:#B3261E} #msg.ok{color:#1F5A43}
+    .hp{position:absolute;left:-9999px}
+  </style>
+</head>
+<body>
+<header><a href="/"><img src="/icons/icon-192.png" alt="">Umdriveni</a></header>
+<main>
+  <h1>Delete some of your data</h1>
+  <p class="muted">Umdriveni is run by Umvemnyama Group, Sterkspruit. Use this page to ask us to delete parts of your personal information while keeping your Umdriveni account. To delete your whole account instead, go to <a href="/delete-account">Delete your account</a>.</p>
+
+  <h2>Do it yourself in the app</h2>
+  <ul>
+    <li><b>Trusted contacts:</b> during a trip, tap <b>Share my trip</b>, then <b>Remove</b> next to the contact.</li>
+    <li><b>Name, cellphone number and photo:</b> open the menu (☰) → <b>My profile</b> to change them. To remove your photo completely, use the form below.</li>
+    <li><b>Location:</b> turn off location for Umdriveni in your phone settings. We only use it while the app is open.</li>
+    <li><b>Notifications:</b> turn them off for Umdriveni in your phone settings.</li>
+  </ul>
+
+  <h2>Ask us to delete it</h2>
+  <p>Fill in the form. We check that the request comes from the account holder by contacting the email or cellphone number on the account, then delete what you chose within <b>7 days</b> and let you know when it's done.</p>
+  <div class="box">
+    <form id="f" novalidate>
+      <div><label for="nm">Your full name</label><input id="nm" type="text" autocomplete="name" maxlength="80" required></div>
+      <div><label for="ct">Email or cellphone number on your account</label><input id="ct" type="text" autocomplete="email" maxlength="120" required></div>
+      <div><label for="ty">I am a</label>
+        <select id="ty" required>
+          <option value="rider">Rider</option>
+          <option value="driver">Driver</option>
+          <option value="applicant">Driver applicant</option>
+          <option value="other">Other</option>
+        </select></div>
+      <fieldset>
+        <legend>What should we delete?</legend>
+        <label class="ck"><input type="checkbox" name="it" value="trusted_contacts">Trusted contacts (share-my-trip)</label>
+        <label class="ck"><input type="checkbox" name="it" value="chat_messages">Chat messages I sent</label>
+        <label class="ck"><input type="checkbox" name="it" value="face_photo">My face photo</label>
+        <label class="ck"><input type="checkbox" name="it" value="booked_for">Names and numbers of people I booked rides for</label>
+        <label class="ck"><input type="checkbox" name="it" value="location">Last saved location</label>
+        <label class="ck"><input type="checkbox" name="it" value="push">Notification (push) registrations</label>
+        <label class="ck"><input type="checkbox" name="it" value="bank_details">Drivers: bank details and bank letter</label>
+        <label class="ck"><input type="checkbox" name="it" value="pop">Drivers: uploaded proofs of payment</label>
+        <label class="ck"><input type="checkbox" name="it" value="gender">Drivers: gender</label>
+        <label class="ck"><input type="checkbox" name="it" value="car_photo">Drivers: car photo</label>
+        <label class="ck"><input type="checkbox" name="it" value="application">My driver application and documents (CV, ID, licence)</label>
+        <label class="ck"><input type="checkbox" name="it" value="other">Something else (explain below)</label>
+      </fieldset>
+      <div><label for="dt">Anything else we should know (optional)</label><textarea id="dt" maxlength="1000"></textarea></div>
+      <input class="hp" id="hp" tabindex="-1" autocomplete="off" aria-hidden="true">
+      <button class="go" id="go">Send my request</button>
+      <div id="msg" role="status"></div>
+    </form>
+  </div>
+
+  <h2>What we may have to keep</h2>
+  <p>Some information cannot be deleted while your account is open, because the app needs it to work: your name, cellphone number, email and sign-in details. Drivers also need a valid driver's licence and vehicle details on file. Trip and payment records (date, pickup and drop-off, distance, fare and payments) are kept for up to 5 years for accounting and legal purposes. If we can't delete something you asked for, we'll tell you why.</p>
+  <p>You can also send your request to <a href="mailto:admin@umvemnyama.co.za?subject=Delete some of my Umdriveni data">admin@umvemnyama.co.za</a> or WhatsApp <a href="https://wa.me/27645309892">064 530 9892</a>. Read our full <a href="/privacy">Privacy Policy</a>.</p>
+  <a class="btn" href="/">Back to Umdriveni</a>
+</main>
+<footer>© 2026 Umdriveni · Powered by <a class="pw" href="https://umvemnyama.co.za" target="_blank" rel="noopener">Umvemnyama Group</a> · <a href="/privacy">Privacy</a> <a href="/terms">Terms</a></footer>
+<script>
+(function(){
+  var URL='https://rmvyjmpkkubjynefvutz.supabase.co/rest/v1/rpc/submit_data_request';
+  var KEY='sb_publishable_5ojhJfv3gFAnV1REeLP6jg_Ly89d0Vf';
+  var f=document.getElementById('f'),msg=document.getElementById('msg'),go=document.getElementById('go');
+  function say(t,ok){msg.textContent=t;msg.className=ok?'ok':'err';}
+  f.addEventListener('submit',function(e){
+    e.preventDefault();
+    if(document.getElementById('hp').value) return;
+    var name=document.getElementById('nm').value.trim(), contact=document.getElementById('ct').value.trim();
+    var items=[].slice.call(f.querySelectorAll('input[name=it]:checked')).map(function(x){return x.value;});
+    var details=document.getElementById('dt').value.trim();
+    if(name.length<2) return say('Enter your full name.');
+    if(contact.length<5) return say('Enter the email or cellphone number on your account.');
+    if(!items.length) return say('Tick at least one thing to delete.');
+    if(items.indexOf('other')>=0 && !details) return say('Tell us what else to delete.');
+    go.disabled=true; say('Sending…',true);
+    fetch(URL,{method:'POST',headers:{'Content-Type':'application/json',apikey:KEY,Authorization:'Bearer '+KEY},
+      body:JSON.stringify({p_name:name,p_contact:contact,p_type:document.getElementById('ty').value,p_items:items,p_details:details})})
+    .then(function(r){return r.json().then(function(j){return {ok:r.ok,j:j};});})
+    .then(function(res){
+      if(!res.ok) throw new Error((res.j&&res.j.message)||'Could not send');
+      f.reset(); say('Request sent. We will contact you to confirm it is you, and delete the data within 7 days.',true);
+    })
+    .catch(function(err){ say((err&&err.message)||'Could not send. Please WhatsApp 064 530 9892.'); go.disabled=false; });
+  });
+})();
+</script>
+</body>
+</html>

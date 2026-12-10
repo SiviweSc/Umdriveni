@@ -1,6 +1,6 @@
 // Umdriveni service worker: keeps the app opening fast on a poor signal, and shows ride
 // notifications (new requests, driver on the way, messages, SOS alerts) even when the app is closed.
-const CACHE = 'umdriveni-v44';
+const CACHE = 'umdriveni-v44-2';
 const SHELL = ['/', '/ride', '/driver', '/manifest.json', '/icons/icon-192.png', '/images/hero-mobile.jpg', '/favicon.svg'];
 
 self.addEventListener('install', (e) => {

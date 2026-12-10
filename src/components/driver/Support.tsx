@@ -1,4 +1,5 @@
 'use client';
+import { DeleteAccount } from '@/components/rider/Extras';
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { HELP_WA, HELP_WA_SHOW, helpStatus, type HelpHours } from '@/lib/help';
@@ -24,7 +25,9 @@ function Sheet({ title, sub, onClose, children }: { title: string; sub?: string;
 export function HelpSheet({ name, phone, tripRef, onClose, onSos }: { name: string; phone?: string | null; tripRef?: string; onClose: () => void; onSos?: () => void }) {
   const [hours, setHours] = useState<HelpHours | null>(null);
   useEffect(() => { supabase().from('settings').select('help_open,help_close,help_days,help_note').eq('id', 1).maybeSingle().then(({ data }) => setHours(data as HelpHours)); }, []);
+  const [del, setDel] = useState(false);
   const h = helpStatus(hours);
+  if (del) return <DeleteAccount onClose={() => setDel(false)} />;
   const who = ` I'm ${name} (driver)${phone ? `, ${phone}` : ''}.`;
   const ctx = tripRef ? ` about trip ${tripRef}` : '';
   return (
@@ -38,6 +41,7 @@ export function HelpSheet({ name, phone, tripRef, onClose, onSos }: { name: stri
       <a className="btn ghost block" style={{ marginTop: 8 }} target="_blank" rel="noopener" href={waLink(HELP_WA, `Hi Umdriveni, I want to report a safety problem${ctx}.${who}`)}>Report a safety problem</a>
       <div className="sos"><b>Emergency? Call first, then tell us.</b>
         <div className="row wrap" style={{ gap: 8, marginTop: 8 }}><a className="btn sm red" href="tel:10111">Police 10111</a><a className="btn sm red" href="tel:10177">Ambulance 10177</a><a className="btn sm red" href="tel:112">112</a></div></div>
+      <p className="tiny muted" style={{ textAlign: 'center', marginTop: 14 }}><a href="/privacy" target="_blank" className="link">Privacy</a> · <a href="/terms.html" target="_blank" className="link">Terms</a> · <button type="button" className="link" style={{ color: '#B3261E' }} onClick={() => setDel(true)}>Delete my account</button></p>
     </Sheet>
   );
 }

@@ -34,6 +34,8 @@ Deno.serve(async (req) => {
 
   await removeFolder("umdriveni", `drivers/${uid}`);
   await removeFolder("umdriveni-docs", `drivers/${uid}`);
+  await removeFolder("driver-banking", uid); // bank confirmation letters
+  await removeFolder("driver-pop", uid);     // proofs of payment (the payment records themselves are kept without a name)
   const { error: de } = await sb.auth.admin.deleteUser(uid); // profile, push and driver status rows cascade
   if (de) return out({ error: de.message }, 500);
   return out({ ok: true });

@@ -335,6 +335,13 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - `sw.js` v38: network-first, offline fallback, no classic files; SOS notifications vibrate hard and stay on screen.
 - Live migrations: `sos_alerts` (table, RLS, raise_sos, update_sos_location, resolve_sos, realtime).
 
+## v44.1 — Privacy Policy for Google Play, account deletion fixed
+
+- **Privacy Policy** at **https://www.umdriveni.app/privacy** (public, no login, plain web page; `/privacy.html` still works). It covers everything the app collects now (location, face photo, trips, payments, chat, SOS, trusted contacts, Women's comfort, driver licences, bank details, proofs of payment, applications), the phone permissions, purposes and POPIA lawful basis, every type of party we share with (trip partner, trusted contacts, area partners, Supabase, Vercel, Google FCM/Fonts, Meta WhatsApp, BulkSMS, PayFast, Yoco, OpenStreetMap services, authorities), transfers abroad, security, retention, deletion, rights, children (18+), device storage and contact. Linked from sign-up, profile, driver help, the footer, terms and the sitemap.
+- Short links: `/privacy`, `/terms`, `/delete-account`.
+- **Account deletion fixed**: the database step `prepare_account_deletion` was missing, so deleting an account failed. It now exists: trips and payments are kept without the person's name, chat messages they sent and applications with their email are deleted, and the delete-account function also removes bank letters and proofs of payment.
+- **Drivers can delete their account in the app**: Help & support → Delete my account (Google Play requires in-app deletion for every account type).
+
 ## v44 — grouped admin menu, rider safety, Women's comfort, overdue block
 
 **Admin menu** is grouped by job: Overview and SOS at the top, then Live operations (requests, live map, rides), Drivers (all drivers, applications, compliance, cars, ratings), Money (business finance, driver statements & payments, partner earnings, rider wallets), Riders & marketing, Setup. Groups open and close (remembered on that computer); the group of the current page is always open. Badges: open SOS, new applications, proofs of payment to check. On phones the menu stays one scrolling row.
@@ -435,3 +442,8 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
   > Hi {{1}}, you have a new Umdriveni trip: {{2}} to {{3}}, {{4}}, {{5}} from you. Open the Umdriveni driver app now to
   > accept it or pass it to another driver. It moves to the next driver in {{6}} seconds. https://www.umdriveni.app/driver
   Until then offers go out as app alerts only (`ride_offers.whatsapp_status = 'not_set_up'`).
+
+## v44.2 — Delete some of your data
+- New public page `/delete-data` (Google Play "partial data deletion" URL): form stores requests in `data_requests` via `submit_data_request` (anon, rate-limited); only owners can read/update.
+- Admin → People → Data deletion requests: matches the account, WhatsApp/email to confirm, mark done or declined with a note.
+- Links from delete-account, privacy policy (section 8) and sitemap.

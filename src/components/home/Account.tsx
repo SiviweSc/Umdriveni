@@ -22,7 +22,7 @@ export function SiteFooter({ onDriver }: { onDriver?: () => void }) {
   return (
     <footer className="site-foot">
       <span>© {new Date().getFullYear()} Umdriveni · Sterkspruit · Aliwal North · <Powered /></span>
-      <span className="foot-links"><a href="https://wa.me/27645309892" target="_blank" rel="noopener">WhatsApp {HELP_WA_SHOW}</a><a href="/privacy.html">Privacy</a><a href="/terms.html">Terms</a>
+      <span className="foot-links"><a href="https://wa.me/27645309892" target="_blank" rel="noopener">WhatsApp {HELP_WA_SHOW}</a><a href="/privacy">Privacy</a><a href="/terms.html">Terms</a>
         {onDriver && <button className="link desk" onClick={onDriver}>Driver sign in</button>}<a className="desk" href="/admin">Admin</a></span>
     </footer>
   );
@@ -125,7 +125,7 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
         {who === 'partner' && <div className="field"><label htmlFor="ic">Invite code</label><input id="ic" className="input" name="invite_code" required maxLength={12} autoComplete="off" style={{ textTransform: 'uppercase', letterSpacing: '.12em' }} defaultValue={params.get('code') ?? ''} placeholder="6 letters / numbers" /></div>}
         <div className="field"><label htmlFor="pw">Password</label><input id="pw" className="input" name="password" type="password" required minLength={reg ? 8 : 6} maxLength={72} autoComplete={reg ? 'new-password' : 'current-password'} placeholder={reg ? 'At least 8 characters' : undefined} /></div>
         {msg && <div className={`notice ${msg.k}`} style={{ marginBottom: 14 }} role="alert">{msg.t}</div>}
-        {reg && <p className="tiny muted" style={{ margin: '0 2px 12px' }}>By creating an account you agree to the <a href="/terms.html" target="_blank">Terms</a> and <a href="/privacy.html" target="_blank">Privacy notice</a>.</p>}
+        {reg && <p className="tiny muted" style={{ margin: '0 2px 12px' }}>By creating an account you agree to the <a href="/terms.html" target="_blank">Terms</a> and <a href="/privacy" target="_blank">Privacy notice</a>.</p>}
         <button className="btn block" type="submit" disabled={busy}>{busy ? 'Please wait…' : who === 'partner' ? 'Create partner profile' : reg ? 'Create account' : 'Sign in'}</button>
         {!reg && <p className="small" style={{ textAlign: 'center', marginTop: 16 }}><button type="button" className="link" onClick={(e) => forgot(e.currentTarget.form)}>Forgot password?</button></p>}
         <p className="small muted" style={{ textAlign: 'center', marginTop: 18 }}>
@@ -183,7 +183,7 @@ export function RiderTerms({ onDone }: { onDone: () => void }) {
         <li><b>Respect:</b> no abuse, weapons or illegal goods. Accounts can be suspended.</li>
         <li><b>Your information</b> (name, cellphone, trips and location while booking) is used to run rides and is protected under POPIA.</li>
       </ul>
-      <p className="small" style={{ margin: '12px 0' }}>Read the full <a href="/terms.html" target="_blank" rel="noopener" className="link">Terms of use</a> and <a href="/privacy.html" target="_blank" rel="noopener" className="link">Privacy notice</a>.</p>
+      <p className="small" style={{ margin: '12px 0' }}>Read the full <a href="/terms.html" target="_blank" rel="noopener" className="link">Terms of use</a> and <a href="/privacy" target="_blank" rel="noopener" className="link">Privacy notice</a>.</p>
       <label className="agree"><input type="checkbox" checked={ok} onChange={(e) => setOk(e.target.checked)} /> <span>I have read and accept the Terms of use and Privacy notice.</span></label>
       {msg && <div className="notice err" style={{ marginTop: 10 }}>{msg}</div>}
       <button className="btn block" style={{ marginTop: 16 }} disabled={!ok || busy} onClick={accept}>Accept and continue</button>
