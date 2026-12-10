@@ -10,6 +10,7 @@ import { initials, licenceState, sizeText, waLink } from '@/lib/util';
 import type { DriverContract, DriverProfile, DriverStatus, Ride, Vehicle } from '@/lib/database.types';
 import { SignedContract } from '@/components/Contract';
 import { DriverCases } from '@/components/DriverCases';
+import { DriverMoney, DriverSafety } from '@/components/admin/DriverMoney';
 import { FeedbackItem, RatingBars, avg } from '@/components/Feedback';
 import { useToast } from '@/components/Toast';
 import { ErrorNote, Loading, STATUS_PILL, Stat } from '@/components/ui';
@@ -123,6 +124,9 @@ export default function DriverProfilePage() {
             <div className="kv"><span>RICA cellphone</span><b>{d.rica_phone ?? '—'}{d.rica_confirmed_at ? ` · confirmed ${new Date(d.rica_confirmed_at).toLocaleDateString('en-ZA')}` : ''}</b></div>
             <div className="kv"><span>Licence</span><b>{d.license_path ? <button className="link small" onClick={() => openPrivateFile('umdriveni-docs', d.license_path!).catch((e) => toast(errorText(e), true))}>View licence</button> : 'Not uploaded'} · expires {d.license_expiry ?? '—'}</b></div>
           </div>
+
+          <DriverMoney driverId={d.id} first={d.full_name.split(' ')[0] || 'The driver'} isOwner={a.isOwner} />
+          <DriverSafety driverId={d.id} gender={d.gender} first={d.full_name.split(' ')[0] || 'the driver'} />
 
           <div className="panel"><h3>Driver contract</h3>
             <p className="tiny muted" style={{ margin: '-6px 0 10px' }}>Saved on this profile when the driver signs in the app. Download or print a signed copy for your records.</p>

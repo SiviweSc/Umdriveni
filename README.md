@@ -335,6 +335,58 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - `sw.js` v38: network-first, offline fallback, no classic files; SOS notifications vibrate hard and stay on screen.
 - Live migrations: `sos_alerts` (table, RLS, raise_sos, update_sos_location, resolve_sos, realtime).
 
+## v44 — grouped admin menu, rider safety, Women's comfort, overdue block
+
+**Admin menu** is grouped by job: Overview and SOS at the top, then Live operations (requests, live map, rides), Drivers (all drivers, applications, compliance, cars, ratings), Money (business finance, driver statements & payments, partner earnings, rider wallets), Riders & marketing, Setup. Groups open and close (remembered on that computer); the group of the current page is always open. Badges: open SOS, new applications, proofs of payment to check. On phones the menu stays one scrolling row.
+
+**Switch these on in Admin → Setup → Rates & settings → Safety and payment rules, after uploading this version** (they are off until then, so older apps keep working):
+- **Pickup PIN** — every ride gets a 4-digit PIN (`ride_pins`, readable only by the rider). The rider sees it on the "Check before you get in" card; the driver types it to start the trip (`start_trip(p_ride_id, p_cash_received, p_pin)`); 5 wrong tries lock it. Rides booked for someone else: the WhatsApp to the passenger includes the PIN.
+- **Women's comfort** — riders tick "Women's comfort" when booking (saved on their profile, copied onto the ride by trigger `rides_a_women_only`). Only drivers with gender Female (set on the driver's page → Safety) are offered it, see it, get the alert or can accept it. The rider can tap "Any driver is fine" (`drop_women_only`).
+- **Block overdue drivers** — days (7 recommended). A driver who still owes the weekly minimum from a payment day more than that many days ago can't go online or accept trips, isn't offered trips, and is taken offline every 30 minutes if needed (`private.pay_blocked`). Sending proof of payment unblocks them straight away; a rejected proof blocks again.
+
+**Rider safety screen** — "Check before you get in": big driver photo (tap to enlarge), name, car, large number plate, Call / Message, the PIN, and what to do if anything doesn't match. **Share my trip live**: up to 3 trusted contacts saved (`save_trusted_contacts`), one tap each on WhatsApp, or any app via the phone's share menu. The live tracking page already shows the driver, car, plate and car on the map.
+
+## v43 — R200 payment rule enforced, business finance, applicant updates on WhatsApp
+
+**Payments only from R200** — the "I've paid · upload proof" button only appears once a driver owes the weekly minimum (R200, after proofs still waiting to be checked). Below that they see "Nothing to pay yet. You owe R… Payments are made once you owe R200 or more". `submit_payment_proof` refuses it in the database too, and a payment must be at least R200. The office can still record any amount.
+
+**Admin → Business finance** (owner only; `finance_summary`, `finance_months`, `finance_entries`):
+- Period: this month, last month, this year, all time or chosen dates.
+- Profit and loss: fares → minus driver earnings = commission → minus partner share and discounts = Umdriveni net revenue → plus other income, minus expenses (by category) = net profit.
+- Money in and out: card payments, received from drivers, paid out to drivers, paid to partners, expenses, owner drawings, money put in.
+- Owed right now: drivers owe Umdriveni, proofs to check, Umdriveni owes drivers, partners' unpaid share, rider wallet credit.
+- Payouts to make: drivers Umdriveni owes (Pay out → records the payment and shows their bank details) and the area partners' share (Record payout).
+- Expenses, other income, partner payouts, owner drawings and money put in, with receipts (private bucket `finance-receipts`); cancel with a reason, never deleted.
+- By area, last 12 months, and **Download for the accountant (CSV)**.
+
+**Driver applications** — stages: New, Reviewing, Documents needed, Interview, Successful, Not successful. **Update applicant** picks the stage, fills in the interview date, time and place, ticks the documents needed or adds a reason, writes the WhatsApp message (editable) and opens WhatsApp with it ready to send. Every update is kept on the application (`update_application`, `updates`).
+
+## v42 — clear driver statements, payments recorded, bank details
+
+**How the money works** (unchanged): drivers keep the cash riders pay them. For each trip, *cash collected − driver earnings* is Umdriveni's share the driver pays over (below zero = Umdriveni owes the driver, e.g. card/wallet trips).
+
+**New: payments and the running balance (all time)**
+- `driver_payments` table: every payment a driver makes to Umdriveni (or Umdriveni makes to a driver), with date, method (EFT, cash, card, other), reference and note. Recorded by the office with `record_driver_payment` (owner/admin, or the area partner); the driver gets a notification. Mistakes are cancelled with `void_driver_payment` (kept, with the reason, in the audit log), never deleted.
+- `driver_balances(p_driver)`: per driver, all time: trips, fares, earnings, Umdriveni share, share to pay over, share paid, paid to the driver, **still owed**, last payment.
+- **Admin → Driver statements** opens on *All time & payments*: drivers still owe you, share paid so far, Umdriveni share all trips, your share all time; one row per driver with **Record payment** and **WhatsApp**; the list of payments recorded (owner can cancel one). Daily and weekly views now also show each driver's all-time *still owed*.
+- **Driver app → My statement & payments**: top: "You owe Umdriveni R32.25" (or "Umdriveni owes you", or "You're all paid up") with share / paid / still to pay. Then Today, This week, Last week, All time: riders paid → your earnings (%) and Umdriveni's share → cash collected / paid in the app → what that period adds. Then the payments list.
+- Nightly statement push now ends with the running balance ("In total you still owe Umdriveni R82.25."). The owner's nightly message adds "Drivers still owe R… in total". Fixed: the nightly job errored on weekdays with trips (a Sunday-only variable), so statements weren't being sent.
+
+**Change kept for riders' wallets is paid over too**
+- When a rider pays cash with a bigger note and the change goes into their Umdriveni wallet, the driver keeps that change in cash, and Umdriveni owes it to the rider. It was already part of the total (cash kept − earnings) but hidden inside "cash you kept". Statements now show it as its own line everywhere: *Umdriveni's share + change you kept for riders' wallets − paid in the app − rider discounts = to pay over* (`payOverLines`, tested to add up). `driver_balances` returns `change_kept`; Admin shows *Umdriveni share*, *Change kept (wallets)* and *To pay over* columns; nightly messages say "(incl. R16.00 change you kept for riders' wallets)".
+
+**Weekly payment day and proof of payment**
+- Rule: every **Monday**, a driver pays Umdriveni's share for all trips up to Sunday if it's **R200 or more** (Admin → Driver statements → Weekly payment rule; `settings.weekly_pay_min`). Less than that carries over to the next week. This week's trips are paid next Monday.
+- `driver_balances` now also returns `weekly_due`, `must_pay`, `pay_state` (clear · carry_over · due_today · overdue · checking · paid), `pending_amount`, `this_week`.
+- Drivers tap **I've paid · upload proof** (statement, or the red/amber card on their home screen on payment day): amount, date, how they paid, reference and a screenshot/photo/PDF of the receipt (private bucket `driver-pop`). It's saved as *pending* (`submit_payment_proof`) and the office is notified.
+- Office: **Proof of payment to check** on Driver statements → View proof → **Confirm** (amount can be corrected) or **Reject** with a reason (`review_driver_payment`). Only confirmed payments count. The driver is told either way.
+- Reminders (pg_cron, SA time): Mon 07:00 "Payment day · please pay R…" and Mon 17:00 reminder to drivers who still owe ≥ R200 for last week; Tue 08:00 "Overdue" to those drivers and a list to the owner.
+- Set **Umdriveni bank account for drivers to pay into** under Weekly payment rule; drivers see it when they upload proof.
+
+**New: drivers' bank details**
+- Drivers add them in the app (home card "Add your bank details", or My statement & payments → My bank account): holder, bank (universal branch code filled in), account number typed twice, branch code, type, optional proof (private bucket `driver-banking`).
+- Stored in `driver_bank_accounts`; drivers see their own (number masked), the owner sees full details on the driver's page (Money panel → Show details) or when recording a payment to a driver. Every look is logged in `admin_audit`. Partners never see bank details. Any change by the driver clears "checked" until the office checks it again (**Mark as checked**).
+
 ## v41 — trip alerts ring like a phone call
 
 - **Driver, app open:** an offered trip rings with a telephone ring (ring-ring, pause) and vibrates until they accept, pass, or the 3 minutes run out. "Silence the ring" stops the sound only. A new open-to-all request rings twice.

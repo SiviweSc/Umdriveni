@@ -533,3 +533,80 @@ textarea.input{font:inherit;font-size:15px;resize:vertical;line-height:1.4}
 .circle .icon{width:20px;height:20px}
 .poi span svg{color:var(--green);display:block}
 .help-car .icon{color:var(--green)}
+/* v42: driver statement */
+.statement-hero.clear{background:var(--green-soft);border-color:#bfe0cd}
+.stmt-sum{border:1.5px solid var(--line-2);border-radius:14px;padding:6px 14px;background:#fff}
+.stmt-sum > div{display:flex;justify-content:space-between;gap:12px;padding:8px 0;font-size:14px;border-bottom:1px solid var(--line-2)}
+.stmt-sum > div:last-child{border-bottom:0}
+.stmt-sum .total{font-size:16px}
+.stmt-sum .total span,.stmt-sum .total b{font-weight:800}
+.stmt-h{margin:18px 0 6px;font-size:15px}
+.stmt-steps{border:1.5px solid var(--line-2);border-radius:14px;padding:2px 14px;margin-bottom:8px;background:#fff}
+.stmt-steps .kv:last-child{border-bottom:0}
+.stmt-steps .kv.sub span{padding-left:14px;position:relative}
+.stmt-steps .kv.sub span::before{content:"";position:absolute;left:2px;top:.55em;width:6px;height:6px;border-left:1.5px solid var(--muted);border-bottom:1.5px solid var(--muted)}
+.stmt-result{display:flex;justify-content:space-between;align-items:center;padding:12px 14px;border-radius:14px;background:var(--paper);font-weight:800}
+.stmt-result.owe{background:#FFF6E5}
+.stmt-result.owed{background:var(--green-soft);color:var(--green-ink)}
+.stmt-result b{font-size:18px}
+.bank-card{display:flex;align-items:center;gap:12px;width:100%;margin-top:18px;padding:14px;border-radius:14px;border:1.5px solid var(--line);background:#fff;font:inherit;text-align:left;cursor:pointer}
+.bank-card .tiny{display:block;color:var(--muted)}
+.bank-card > span:last-child{font-size:22px;color:var(--muted)}
+.menu.statement .seg button{font-size:13px;padding-left:6px;padding-right:6px}
+.amber-t{color:#9A6200}
+/* v42: payment day and proof of payment */
+.payday{display:flex;gap:12px;align-items:flex-start;margin-top:10px;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line-2);background:#fff}
+.payday .icon{margin-top:2px}
+.payday.due{background:#FFF6E5;border-color:#F0D39A}
+.payday.late{background:#FDECEA;border-color:#F2B8B5}
+.payday.late .icon{color:#B3261E}
+.payday.ok{background:var(--green-soft);border-color:#bfe0cd}
+.pay-to pre{margin:0 0 6px;font:inherit;font-weight:700;white-space:pre-wrap}
+.pop-preview{width:100%;max-height:260px;object-fit:contain;border-radius:12px;background:var(--paper)}
+.upload.done{border-color:var(--green);background:var(--green-soft)}
+.pill.amber{display:inline-block}
+.week-card.due{background:#FFF6E5;border-color:#F0D39A}.week-card.late{background:#FDECEA;border-color:#F2B8B5}
+.stmt-sum .sub-total span,.stmt-sum .sub-total b{font-weight:800}
+.stmt-sum b,.stmt-steps .kv b{white-space:nowrap}
+/* v43: applications */
+.app-stages button.on{background:var(--green);color:#fff;border-color:var(--green)}
+.doc-picks{display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
+@media (max-width:560px){.doc-picks{grid-template-columns:1fr}}
+.app-history{margin-top:10px}
+.app-history summary{cursor:pointer;color:var(--muted)}
+.app-history > div{padding:4px 0}
+/* v44: grouped admin menu */
+.side a.sub{padding:9px 14px 9px 42px;font-weight:600;font-size:14.5px}
+.nav-group{display:flex;flex-direction:column;gap:2px;margin-top:6px}
+.side .nav-group-h{display:flex;align-items:center;gap:10px;width:100%;padding:10px 14px;border-radius:12px;font-weight:800;font-size:12.5px;letter-spacing:.04em;text-transform:uppercase;color:var(--muted)}
+.side .nav-group-h:hover{background:rgba(0,0,0,.04);color:var(--ink-2)}
+.side .nav-group-h .icon{color:var(--green)}
+.nav-group-h .chev{font-size:18px;line-height:1;transition:transform .15s;transform:rotate(0)}
+.nav-group.open .nav-group-h .chev{transform:rotate(90deg)}
+.nav-group-b{display:none;flex-direction:column;gap:2px}
+.nav-group.open .nav-group-b{display:flex}
+.navbadge.soft{background:var(--amber-soft,#FFF1D6);color:#6b4a08}
+@media (max-width:900px){
+  .side .nav-group-h{display:none}
+  .nav-group,.nav-group-b{display:contents}
+  .side a.sub{padding:9px 14px;font-size:14px}
+}
+/* v44: rider safety */
+.women-row{display:flex;align-items:center;gap:12px;margin-top:12px;padding:12px 14px;border:1.5px solid var(--line-2);border-radius:14px;background:#fff;cursor:pointer}
+input.switch{appearance:none;-webkit-appearance:none;width:46px;height:28px;border-radius:999px;background:#CFCBC2;position:relative;cursor:pointer;flex:none;transition:background .15s}
+input.switch::after{content:"";position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s}
+input.switch:checked{background:var(--green)}
+input.switch:checked::after{transform:translateX(18px)}
+input.switch:focus-visible{outline:3px solid var(--green-soft);outline-offset:2px}
+.safety-card{margin-top:12px;border:1.5px solid var(--line-2);border-radius:16px;background:#fff;padding:14px}
+.safety-card .who-row{display:flex;gap:14px;align-items:center}
+.safety-card .who-row img,.safety-card .who-row .initials{width:72px;height:72px;border-radius:50%;object-fit:cover;flex:none;cursor:zoom-in}
+.safety-card .plate.big{font-size:22px;padding:4px 12px;letter-spacing:.06em}
+.pin-box{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--green-soft)}
+.pin-box .pin{font-size:30px;font-weight:900;letter-spacing:.3em;font-variant-numeric:tabular-nums;color:var(--green-ink)}
+.photo-zoom{max-width:90vw;max-height:70vh;border-radius:18px}
+.contact-row{display:flex;gap:8px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line-2)}
+.women-wait{margin-top:12px;padding:12px 14px;border-radius:14px;background:#F6EEF7;border:1.5px solid #E5D0EA}
+.pin-entry{margin-top:12px;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line-2);background:#fff}
+.pin-input{margin-top:8px;font-size:28px;font-weight:900;letter-spacing:.5em;text-align:center;max-width:220px}
+.chat-btn .badge{position:absolute;top:-6px;right:-6px}

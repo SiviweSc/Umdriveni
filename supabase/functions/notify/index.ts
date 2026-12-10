@@ -185,14 +185,15 @@ Deno.serve(async (req) => {
       const [{ data: cars }, { data: active }, { data: busy }] = await Promise.all([
         sb.from("vehicles").select("driver_id,seats").in("driver_id", onl).eq("is_active", true).gte("seats", ride.passengers),
         // test rides only reach test drivers, real rides only real drivers; same area only
-        sb.from("profiles").select("id,region").in("id", onl).eq("is_active", true).eq("role", "driver").eq("is_test", !!ride.is_test),
+        sb.from("profiles").select("id,region,gender").in("id", onl).eq("is_active", true).eq("role", "driver").eq("is_test", !!ride.is_test),
         sb.from("rides").select("driver_id").in("driver_id", onl).in("status", ["accepted", "arrived", "in_progress"]),
       ]);
-      const ok = new Set((active ?? []).filter((p) => !ride.region || p.region === ride.region).map((p) => p.id));
+      // Women's comfort: only female drivers
+      const ok = new Set((active ?? []).filter((p) => (!ride.region || p.region === ride.region) && (!ride.women_only || p.gender === "female")).map((p) => p.id));
       const b = new Set((busy ?? []).map((x) => x.driver_id));
       ids = (cars ?? []).map((c) => c.driver_id).filter((id) => ok.has(id) && !b.has(id));
     }
-    const sent = await sendTo(ids, { title: `New ride request · ${money(ride.est_fare)}`, body: `${route} · ${pax}. First to accept gets it.`, tag: "new-ride", url: "/driver" });
+    const sent = await sendTo(ids, { title: `New ride request · ${money(ride.est_fare)}`, body: `${route} · ${pax}.${ride.women_only ? " Women's comfort (female driver)." : ""} First to accept gets it.`, tag: "new-ride", url: "/driver" });
     let admin_sent = 0;
     if (!ride.is_test) {
       const { data: rp } = await sb.from("profiles").select("full_name,phone").eq("id", ride.rider_id).single();

@@ -25,6 +25,7 @@ export default function SettingsPage() {
       <h2>Rates &amp; settings</h2>
       <FaresForm settings={a.settings} />
       <DispatchPanel settings={a.settings} />
+      <SafetyPanel settings={a.settings} />
       <HelpHoursPanel settings={a.settings} />
       <Areas />
       <Partners />
@@ -322,6 +323,35 @@ function DispatchPanel({ settings }: { settings: Settings }) {
           {!d.real && <span className="pill" style={{ marginLeft: 6 }}>no valid cellphone</span>}</b></div>)}
         <p className="tiny muted">Drivers switch alerts on in the driver app (they now must, before going online). On iPhone they first add Umdriveni to the Home Screen.</p>
       </div>}
+    </div>
+  );
+}
+
+/** Safety and payment rules: pickup PIN, Women's comfort, blocking overdue drivers. */
+function SafetyPanel({ settings }: { settings: Settings }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const days = Number(f.get('days'));
+    if (!(days >= 0 && days <= 60)) return toast('Days must be 0 to 60', true);
+    setBusy(true);
+    const { error } = await supabase().from('settings').update({ pickup_pin: f.get('pin') === 'on', womens_comfort: f.get('women') === 'on', block_overdue_days: days }).eq('id', 1);
+    setBusy(false);
+    if (error) return toast(errorText(error), true);
+    toast('Saved. Riders and drivers see the change the next time they open the app.');
+  }
+  return (
+    <div className="panel"><h3>Safety and payment rules</h3>
+      <form className="stack" onSubmit={save}>
+        <label className="agree"><input type="checkbox" name="pin" defaultChecked={!!settings.pickup_pin} /> <span><b>Pickup PIN.</b> The rider gets a 4-digit PIN; the driver must type it to start the trip, so nobody gets into the wrong car. (Drivers need the latest app.)</span></label>
+        <label className="agree"><input type="checkbox" name="women" defaultChecked={!!settings.womens_comfort} /> <span><b>Women&apos;s comfort.</b> Riders can ask for a female driver. Set each driver&apos;s gender on their page (Drivers → driver → Safety).</span></label>
+        <div><label htmlFor="bd">Block drivers from going online when they owe more than the weekly minimum for more than (days)</label>
+          <input id="bd" className="input" type="number" name="days" min={0} max={60} defaultValue={settings.block_overdue_days ?? 0} style={{ maxWidth: 120 }} />
+          <p className="tiny muted" style={{ margin: '4px 0 0' }}>7 = blocked from the Tuesday a week after the payment day they missed. 0 = never block. Sending proof of payment unblocks them straight away.</p></div>
+        <div><button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
+      </form>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 'use client';
-import { Icon } from '@/components/Icon';
+import { Icon, type IconName } from '@/components/Icon';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
@@ -9,27 +9,43 @@ import { errorText, supabase } from '@/lib/supabase';
 import { Mark } from './Mark';
 
 // The office (owner) sees every screen; an area partner sees the screens marked partner, for their area only.
-const SCREENS: { href: string; label: string; partnerLabel?: string; partner?: boolean }[] = [
-  { href: '/admin/sos', label: 'SOS alerts', partner: true },
-  { href: '/admin/requests', label: 'Ride requests', partner: true },
+// Screens are grouped by job (best practice for a long admin menu): a few groups, each opens and closes, and the
+// group of the page you're on is always open.
+type Screen = { href: string; label: string; partnerLabel?: string; partner?: boolean; badge?: 'sos' | 'apps' | 'proofs' };
+type Group = { id: string; label: string; icon: IconName; screens: Screen[] };
+const TOP: Screen[] = [
   { href: '/admin', label: 'Overview' },
-  { href: '/admin/earnings', label: 'Partner earnings', partnerLabel: 'My earnings', partner: true },
-  { href: '/admin/statements', label: 'Driver statements', partner: true },
-  { href: '/admin/live', label: 'Live map', partner: true },
-  { href: '/admin/rides', label: 'Rides', partner: true },
-  { href: '/admin/drivers', label: 'Drivers', partner: true },
-  { href: '/admin/feedback', label: 'Ratings & feedback', partner: true },
-  { href: '/admin/compliance', label: 'Driver compliance' },
-  { href: '/admin/cars', label: 'Cars', partner: true },
-  { href: '/admin/places', label: 'Places', partner: true },
-  { href: '/admin/riders', label: 'Riders' },
-  { href: '/admin/applications', label: 'Driver applications' },
-  { href: '/admin/wallets', label: 'Wallets' },
-  { href: '/admin/promo-codes', label: 'Invites & promo codes' },
-  { href: '/admin/posters', label: 'Zi Kipani posters' },
-  { href: '/admin/settings', label: 'Rates & settings' },
+  { href: '/admin/sos', label: 'SOS alerts', partner: true, badge: 'sos' },
 ];
-const PARTNER_ORDER = ['/admin/sos', '/admin/earnings', '/admin/statements', '/admin/requests', '/admin/live', '/admin/rides', '/admin/drivers', '/admin/feedback', '/admin/cars', '/admin/places'];
+const GROUPS: Group[] = [
+  { id: 'ops', label: 'Live operations', icon: 'taxi', screens: [
+    { href: '/admin/requests', label: 'Ride requests', partner: true },
+    { href: '/admin/live', label: 'Live map', partner: true },
+    { href: '/admin/rides', label: 'Rides', partner: true },
+  ] },
+  { id: 'drivers', label: 'Drivers', icon: 'car', screens: [
+    { href: '/admin/drivers', label: 'All drivers', partner: true },
+    { href: '/admin/applications', label: 'Applications', badge: 'apps' },
+    { href: '/admin/compliance', label: 'Compliance' },
+    { href: '/admin/cars', label: 'Cars', partner: true },
+    { href: '/admin/feedback', label: 'Ratings & feedback', partner: true },
+  ] },
+  { id: 'money', label: 'Money', icon: 'wallet', screens: [
+    { href: '/admin/finance', label: 'Business finance' },
+    { href: '/admin/statements', label: 'Driver statements & payments', partner: true, badge: 'proofs' },
+    { href: '/admin/earnings', label: 'Partner earnings', partnerLabel: 'My earnings', partner: true },
+    { href: '/admin/wallets', label: 'Rider wallets' },
+  ] },
+  { id: 'riders', label: 'Riders & marketing', icon: 'users', screens: [
+    { href: '/admin/riders', label: 'Riders' },
+    { href: '/admin/promo-codes', label: 'Invites & promo codes' },
+    { href: '/admin/posters', label: 'Zi Kipani posters' },
+  ] },
+  { id: 'setup', label: 'Setup', icon: 'settings', screens: [
+    { href: '/admin/places', label: 'Places', partner: true },
+    { href: '/admin/settings', label: 'Rates & settings' },
+  ] },
+];
 
 /** Open SOS alerts, live. Rings every 4 seconds while any is open, on every admin page. */
 function useOpenSos(enabled: boolean, onSosPage: boolean) {
@@ -95,6 +111,25 @@ export function AdminShell({ children }: { children: ReactNode }) {
   const sosState = useOpenSos(a.status === 'ready', path === '/admin/sos');
   const sos = sosState.open;
   const ring = useRequestRing(a.status === 'ready', a.region, sosState.ringing);
+  // which menu groups are open (remembered on this computer)
+  const [open, setOpen] = useState<string[]>(['ops', 'drivers', 'money']);
+  useEffect(() => { try { const v = localStorage.getItem('umd-nav-open'); if (v) setOpen(JSON.parse(v)); } catch { /* private mode */ } }, []);
+  const toggleGroup = (id: string) => setOpen((o) => { const n = o.includes(id) ? o.filter((x) => x !== id) : [...o, id]; try { localStorage.setItem('umd-nav-open', JSON.stringify(n)); } catch { /* private mode */ } return n; });
+  // to-do counts on the menu: new driver applications, proofs of payment to check
+  const [counts, setCounts] = useState({ apps: 0, proofs: 0 });
+  useEffect(() => {
+    if (a.status !== 'ready') return;
+    const sb = supabase();
+    const load = async () => {
+      const [ap, pr] = await Promise.all([
+        a.isOwner ? sb.from('driver_applications').select('id', { count: 'exact', head: true }).eq('status', 'new') : Promise.resolve({ count: 0 }),
+        sb.from('driver_payments').select('id', { count: 'exact', head: true }).eq('status', 'pending').is('voided_at', null),
+      ]);
+      setCounts({ apps: ap.count ?? 0, proofs: pr.count ?? 0 });
+    };
+    load(); const iv = setInterval(load, 60000);
+    return () => clearInterval(iv);
+  }, [a.status, a.isOwner, path]);
 
   if (a.status === 'loading') return <div className="auth"><div className="auth-card"><Mark /><p className="muted" style={{ marginTop: 14 }}>Loading…</p></div></div>;
   if (a.status === 'signed-out') return <SignIn />;
@@ -109,7 +144,6 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   const p = a.profile!;
-  const screens = a.isOwner ? SCREENS : PARTNER_ORDER.map((h) => SCREENS.find((s) => s.href === h)!).filter((s) => s.partner);
   return (
     <div className="admin-shell">
       <header className="admin-top">
@@ -137,9 +171,37 @@ export function AdminShell({ children }: { children: ReactNode }) {
       {sos > 0 && path !== '/admin/sos' && <div className="sos-banner" role="alert"><Icon name="sos" size={18} /> {sos} open SOS alert{sos > 1 ? 's' : ''}. Someone pressed the panic button. <Link href="/admin/sos">Open SOS alerts now</Link>{sosState.ringing && <button className="sos-silence" onClick={sosState.silence}><Icon name="bellOff" size={15} /> Silence siren</button>}</div>}
       <div className="admin">
         <nav className="side" aria-label="Admin">
-          {screens.map((s) => (
-            <Link key={s.href} href={s.href} className={path === s.href || (s.href !== '/admin' && path.startsWith(s.href + '/')) ? 'on' : ''} prefetch>{!a.isOwner && s.partnerLabel ? s.partnerLabel : s.label}{s.href === '/admin/sos' && sos > 0 && <span className="navbadge">{sos}</span>}</Link>
-          ))}
+          {(() => {
+            const can = (x: Screen) => a.isOwner || x.partner;
+            const active = (x: Screen) => path === x.href || (x.href !== '/admin' && path.startsWith(x.href + '/'));
+            const badgeOf = (x: Screen) => x.badge === 'sos' ? sos : x.badge === 'apps' ? counts.apps : x.badge === 'proofs' ? counts.proofs : 0;
+            const link = (x: Screen, sub = false) => (
+              <Link key={x.href} href={x.href} className={`${active(x) ? 'on' : ''}${sub ? ' sub' : ''}`} prefetch>
+                {!a.isOwner && x.partnerLabel ? x.partnerLabel : x.label}
+                {badgeOf(x) > 0 && <span className={`navbadge${x.badge === 'sos' ? '' : ' soft'}`}>{badgeOf(x)}</span>}
+              </Link>
+            );
+            return <>
+              {TOP.filter(can).map((x) => link(x))}
+              {GROUPS.map((g) => {
+                const list = g.screens.filter(can);
+                if (!list.length) return null;
+                const here = list.some(active);
+                const isOpen = here || open.includes(g.id);
+                const total = list.reduce((t, x) => t + (x.badge === 'sos' ? 0 : badgeOf(x)), 0);
+                return (
+                  <div key={g.id} className={`nav-group${isOpen ? ' open' : ''}`}>
+                    <button type="button" className="nav-group-h" aria-expanded={isOpen} onClick={() => toggleGroup(g.id)}>
+                      <Icon name={g.icon} size={18} /><span className="grow">{g.label}</span>
+                      {!isOpen && total > 0 && <span className="navbadge soft">{total}</span>}
+                      <span className="chev" aria-hidden="true">›</span>
+                    </button>
+                    <div className="nav-group-b">{list.map((x) => link(x, true))}</div>
+                  </div>
+                );
+              })}
+            </>;
+          })()}
           <p className="side-foot">Powered by <a href="https://umvemnyama.co.za" target="_blank" rel="noopener" className="pw">Umvemnyama Group</a></p>
         </nav>
         <main className="main" id="main">{children}</main>

@@ -18,8 +18,9 @@ import { OfferSheet } from './Offer';
 import { AlertsSheet, TestAlertButton, alertState } from './Alerts';
 import { SignedContract } from '@/components/Contract';
 import { DriverStatements } from './Statements';
+import { BankDetails } from './Bank';
 import { CaseSheet, ChatSheet, HelpSheet, daysLeft, useTripChat, type DriverCase } from './Support';
-import { isSunday, saDate } from '@/lib/statements';
+import { isSunday, numBalance, payDayText, saDate, type Balance } from '@/lib/statements';
 
 type Earnings = { todayTrips: number; today: number; todayCash: number; todayChange: number; week: number; weekTrips: number };
 type Pt = { lat: number; lng: number };
@@ -47,6 +48,21 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   const [accepting, setAccepting] = useState<string | null>(null);
   const [showContract, setShowContract] = useState(false);
   const [showHelp, setShowHelp] = useState(false);
+  // drivers add the bank account Umdriveni pays them into
+  const [bankOpen, setBankOpen] = useState(false);
+  const [hasBank, setHasBank] = useState(true);
+  // Monday payment day
+  const [payday, setPayday] = useState<Balance | null>(null);
+  const [payTick, setPayTick] = useState(0);
+  const [blocked, setBlocked] = useState(0);
+  useEffect(() => { supabase().rpc('my_pay_block').then(({ data }) => setBlocked(Number(data) || 0)); }, [profile.id, payTick]);
+  useEffect(() => {
+    supabase().rpc('driver_balances', { p_driver: profile.id }).then(({ data }) => setPayday(((data as Balance[] | null) ?? []).map(numBalance)[0] ?? null));
+  }, [profile.id, payTick]);
+  useEffect(() => {
+    if (profile.is_test) return;
+    supabase().rpc('driver_bank_status').then(({ data }) => setHasBank(((data as { driver_id: string }[] | null) ?? []).some((x) => x.driver_id === profile.id)));
+  }, [profile.id, profile.is_test, bankOpen]);
   const [chatOpen, setChatOpen] = useState(false);
   const [cases, setCases] = useState<DriverCase[]>([]);
   const [caseOpen, setCaseOpen] = useState<string | null>(() => {
@@ -56,11 +72,11 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     return v;
   });
   // a statement push opens /driver?statement=day|week
-  const [statement, setStatement] = useState<'day' | 'week' | null>(() => {
+  const [statement, setStatement] = useState<'day' | 'week' | 'all' | null>(() => {
     if (typeof location === 'undefined') return null;
     const v = new URLSearchParams(location.search).get('statement');
     if (v) history.replaceState(null, '', location.pathname);
-    return v === 'week' ? 'week' : v === 'day' ? 'day' : null;
+    return v === 'week' || v === 'day' || v === 'all' ? v : null;
   });
 
   const meRef = useRef<Pt | null>(null), onlineRef = useRef(false), lastSent = useRef(0), openIds = useRef<Set<string>>(new Set()), loadedOnce = useRef(false);
@@ -98,7 +114,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     const since = new Date(Date.now() - 15 * 60000).toISOString(); // older requests were most likely abandoned
     const { data } = await sb.from('rides').select('*').eq('status', 'requested').gte('requested_at', since).order('requested_at').returns<TripRide[]>();
     // auto-dispatch: a request being offered to another driver isn't shown; one offered to me pops up (OfferSheet)
-    const list = (data ?? []).filter((r) => r.dispatch_status !== 'auto' || r.offer_driver_id === profile.id);
+    const list = (data ?? []).filter((r) => (r.dispatch_status !== 'auto' || r.offer_driver_id === profile.id) && (!r.women_only || profile.gender === 'female'));
     const fresh = list.filter((r) => !openIds.current.has(r.id) && r.offer_driver_id !== profile.id);
     if (onlineRef.current && loadedOnce.current && fresh.length) ringTimes('trip', 2); // a new request: ring ring
     loadedOnce.current = true;
@@ -257,6 +273,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       <>
         <div className="row between"><h2>Hi {first}</h2><span className="plate">{vehicle.plate}</span></div>
         <p className="muted small">{vehicle.color} {vehicle.make} {vehicle.model} · {sizeText(vehicle)} · <button className="link small" onClick={() => setEditCar(true)}>Edit car</button></p>
+        {blocked > 0 && <button className="week-card late" onClick={() => setStatement('all')}><Icon name="lock" size={22} /><span className="grow"><b>You can&apos;t go online until you pay {money2(blocked)}</b><span className="tiny">It&apos;s been owed for more than a week. Pay, then tap here to upload your proof of payment.</span></span><span>›</span></button>}
         {!notif ? <div className="notify-card" style={{ marginTop: 10 }}><span className="ic"><Icon name="bell" /></span><div className="grow"><b>Turn on trip alerts</b><div className="small">Trips go to the nearest driver first, with 3 minutes to accept. You need alerts to go online.</div></div><button className="btn sm" onClick={() => setAlertsAsk(true)}>Turn on</button></div>
           : <div className="row" style={{ gap: 8, marginTop: 10, alignItems: 'center' }}><span className="pill green"><Icon name="bell" size={14} /> Trip alerts on</span><TestAlertButton /></div>}
         {gpsError && <div className="notice err" style={{ marginTop: 10 }}>Turn on your phone&apos;s location so riders can find you.</div>}
@@ -274,9 +291,11 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
           <div className="stat"><div className="tiny muted">Last 7 days ({earn?.weekTrips ?? 0})</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.week)}</div></div>
         </div>
         {!!earn?.todayTrips && <p className="tiny muted" style={{ marginTop: 8 }}>Cash you kept today {money2(earn.todayCash)}{earn.todayChange ? ` (incl. ${money2(earn.todayChange)} wallet change)` : ''} · {owe >= 0 ? <>hand over to Umdriveni <b>{money2(owe)}</b></> : <>Umdriveni owes you <b>{money2(-owe)}</b></>}</p>}
+        {payday && blocked === 0 && (payday.pay_state === 'due_today' || payday.pay_state === 'overdue') && <button className={`week-card ${payday.pay_state === 'overdue' ? 'late' : 'due'}`} onClick={() => setStatement('all')}><Icon name="calendar" size={22} /><span className="grow"><b>{payDayText(payday).title}</b><span className="tiny">Tap to upload your proof of payment</span></span><span>›</span></button>}
+        {!hasBank && <button className="week-card" onClick={() => setBankOpen(true)}><Icon name="bank" size={22} /><span className="grow"><b>Add your bank details</b><span className="tiny">So Umdriveni can pay you what it owes you</span></span><span>›</span></button>}
         {isSunday(saDate()) && !!earn?.weekTrips && <button className="week-card" onClick={() => setStatement('week')}><Icon name="calendar" size={22} /><span className="grow"><b>Your week is done</b><span className="tiny">See your weekly recap and what&apos;s due</span></span><span>›</span></button>}
         <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
-          <button className="btn sm ghost" onClick={() => setStatement('day')}>My statements</button>
+          <button className="btn sm ghost" onClick={() => setStatement('all')}>My statement &amp; payments</button>
           <button className="btn sm ghost" onClick={() => setShowHelp(true)}>Help &amp; support</button>
           <button className="btn sm ghost" onClick={() => setShowContract(true)}>{profile.contract_version ? 'My signed contract' : 'Read the driver contract'}</button>
         </div>
@@ -339,7 +358,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       {sosOpen && <SosSheet rideId={trip?.id} who="driver" name={profile.full_name} phone={profile.phone} onClose={() => setSosOpen(false)} />}
       {chatOpen && trip && <ChatSheet rideId={trip.id} me={profile.id} riderName={party?.for_name || party?.rider_name || 'Your rider'} onClose={() => { setChatOpen(false); chat.clear(); }} />}
       {caseShown && <CaseSheet c={caseShown} name={profile.full_name} onClose={() => setCaseOpen(null)} onChanged={loadCases} />}
-      {statement && <DriverStatements driverId={profile.id} start={statement} onClose={() => setStatement(null)} />}
+      {bankOpen && <BankDetails onClose={() => setBankOpen(false)} />}
+      {statement && <DriverStatements driverId={profile.id} start={statement} onClose={() => { setStatement(null); setPayTick((x) => x + 1); }} />}
       {rate && <RateRider rideId={rate.rideId} name={rate.name} noShow={rate.noShow} onClose={() => setRate(null)} />}
     </div>
   );

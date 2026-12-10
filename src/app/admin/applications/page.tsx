@@ -11,8 +11,9 @@ import { ageFrom } from '@/lib/util';
 import type { DriverApplication } from '@/lib/database.types';
 import { useToast } from '@/components/Toast';
 import { ErrorNote, Loading } from '@/components/ui';
+import { APP_ORDER, APP_STATUS } from '@/lib/applications';
+import { UpdateApplicant } from './UpdateApplicant';
 
-const STATUS: Record<DriverApplication['status'], [string, string]> = { new: ['New', 'blue'], interview: ['Interview', 'amber'], approved: ['Approved', 'green'], rejected: ['Not successful', 'red'] };
 const FILES: Record<string, string> = { cv: 'CV', id_copy: 'ID copy', licence: 'Licence', police_clearance: 'Police clearance', prdp: 'PrDP', photo: 'Photo' };
 type Filter = 'all' | DriverApplication['status'];
 
@@ -21,7 +22,7 @@ export default function ApplicationsPage() {
   const toast = useToast();
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>('new');
-  const [edits, setEdits] = useState<Record<string, { status: DriverApplication['status']; notes: string }>>({});
+  const [updating, setUpdating] = useState<DriverApplication | null>(null);
 
   const { data, error, loading, reload } = useData(async () => {
     let q = supabase().from('driver_applications').select('*').order('created_at', { ascending: false }).limit(200);
@@ -29,28 +30,19 @@ export default function ApplicationsPage() {
     return must(await q.returns<DriverApplication[]>());
   }, [filter]);
 
-  async function save(app: DriverApplication) {
-    const e = edits[app.id] ?? { status: app.status, notes: app.admin_notes ?? '' };
-    const { error: err } = await supabase().from('driver_applications').update({ status: e.status, admin_notes: e.notes.trim() || null }).eq('id', app.id);
-    if (err) return toast(errorText(err), true);
-    toast('Saved'); reload();
-  }
-
   if (!a.isOwner) return <p className="muted">Only the Umdriveni office can see driver applications.</p>;
   return (
     <>
       <h2>Driver applications</h2>
       <p className="muted small" style={{ margin: '-10px 0 14px' }}>From the Apply to drive page: <a className="link" href="/apply" target="_blank" rel="noopener">umdriveni.app/apply</a>. Documents open for 5 minutes when you click them.</p>
-      <div className="seg">{(['all', 'new', 'interview', 'approved', 'rejected'] as Filter[]).map((k) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{k === 'all' ? 'All' : STATUS[k][0]}</button>)}</div>
+      <div className="seg">{(['all', ...APP_ORDER] as Filter[]).map((k) => <button key={k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>{k === 'all' ? 'All' : APP_STATUS[k].label}</button>)}</div>
       <ErrorNote text={error} />
       <div style={{ marginTop: 14 }}>
         {loading && !data ? <Loading /> : data?.length ? data.map((x) => {
-          const e = edits[x.id] ?? { status: x.status, notes: x.admin_notes ?? '' };
-          const set = (p: Partial<typeof e>) => setEdits({ ...edits, [x.id]: { ...e, ...p } });
           return (
             <div key={x.id} className="panel app-card">
               <div className="row between" style={{ alignItems: 'flex-start', gap: 12 }}>
-                <div><b style={{ fontSize: 17 }}>{x.full_name}</b> <span className={`pill ${STATUS[x.status][1]}`}>{STATUS[x.status][0]}</span>
+                <div><b style={{ fontSize: 17 }}>{x.full_name}</b> <span className={`pill ${APP_STATUS[x.status].tone}`}>{APP_STATUS[x.status].label}</span>
                   <div className="small muted">{x.area} · applied {when(x.created_at)} · age {x.date_of_birth ? ageFrom(x.date_of_birth) : '—'}</div></div>
                 <div className="row" style={{ gap: 8 }}><a className="btn sm ghost" href={`tel:${x.phone}`}>{x.phone}</a><a className="btn sm ghost" href={`mailto:${x.email}`}>Email</a></div>
               </div>
@@ -70,16 +62,23 @@ export default function ApplicationsPage() {
               <div className="chips" style={{ marginTop: 10 }}>
                 {Object.entries(FILES).filter(([k]) => x.files?.[k]).map(([k, l]) => <button key={k} onClick={() => openPrivateFile('driver-applications', x.files[k]!).catch((er) => toast(errorText(er), true))}><Icon name="doc" size={15} /> {l}</button>)}
               </div>
+              {x.status === 'interview' && x.interview_at && <p className="small" style={{ margin: '10px 0 0' }}><b>Interview:</b> {new Date(x.interview_at).toLocaleString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{x.interview_place ? ` · ${x.interview_place}` : ''}</p>}
+              {x.status === 'documents' && !!x.docs_needed?.length && <p className="small" style={{ margin: '10px 0 0' }}><b>Waiting for:</b> {x.docs_needed.join(', ')}</p>}
+              {x.admin_notes && <p className="small" style={{ margin: '6px 0 0' }}><span className="muted">Notes:</span> {x.admin_notes}</p>}
+              {!!x.updates?.length && (
+                <details className="app-history"><summary className="small">Updates sent ({x.updates.length}) · last {when(x.updates[x.updates.length - 1]!.at)}</summary>
+                  {[...x.updates].reverse().map((u, i) => <div key={i} className="small"><span className={`pill ${APP_STATUS[u.status as DriverApplication['status']]?.tone ?? ''}`}>{APP_STATUS[u.status as DriverApplication['status']]?.label ?? u.status}</span> {when(u.at)}{u.message ? ' · WhatsApp sent' : ' · no message'}</div>)}
+                </details>
+              )}
               <div className="row" style={{ gap: 8, marginTop: 12, flexWrap: 'wrap' }}>
-                <select className="input" style={{ maxWidth: 220 }} value={e.status} onChange={(ev) => set({ status: ev.target.value as DriverApplication['status'] })} aria-label="Status">{Object.entries(STATUS).map(([k, [l]]) => <option key={k} value={k}>{l}</option>)}</select>
-                <input className="input grow" placeholder="Notes (interview date, outcome…)" value={e.notes} onChange={(ev) => set({ notes: ev.target.value })} aria-label="Notes" />
-                <button className="btn sm" onClick={() => save(x)}>Save</button>
+                <button className="btn sm" onClick={() => setUpdating(x)}><Icon name="chat" size={16} /> Update applicant</button>
                 {x.status === 'approved' && <button className="btn sm sun" onClick={() => router.push(`/admin/drivers?name=${encodeURIComponent(x.full_name)}&email=${encodeURIComponent(x.email)}&phone=${encodeURIComponent(x.phone)}`)}>Create driver login</button>}
               </div>
             </div>
           );
         }) : <p className="muted">No applications here yet.</p>}
       </div>
+      {updating && <UpdateApplicant app={updating} onClose={() => setUpdating(null)} onDone={() => { setUpdating(null); reload(); toast('Saved'); }} />}
     </>
   );
 }

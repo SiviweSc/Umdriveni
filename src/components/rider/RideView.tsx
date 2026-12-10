@@ -1,4 +1,5 @@
 'use client';
+import { SafetyCard, ShareTrip, usePickupPin, WomenWait } from './Safety';
 import { Icon } from '@/components/Icon';
 import { useEffect, useState } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
@@ -58,11 +59,13 @@ export function CancelSheet({ onCancel, onKeep }: { onCancel: (reason: string) =
 }
 
 /** The ride the rider booked: finding a driver → on the way → arrived → on the trip → arrived / cancelled. */
-export function RideView({ ride, party, profile, payFn, unread, changes, onRide, onChat, onHelp, onDone, onChanges }: {
-  ride: Ride; party: Party | null; profile: Profile; payFn: 'payfast' | 'yoco'; unread: number; changes: ChangeTx[];
-  onRide: (r: Ride) => void; onChat: () => void; onHelp: () => void; onDone: () => void; onChanges: () => void;
+export function RideView({ ride, party, profile, payFn, unread, changes, pinOn = false, onRide, onChat, onHelp, onDone, onChanges, onProfile }: {
+  ride: Ride; party: Party | null; profile: Profile; payFn: 'payfast' | 'yoco'; unread: number; changes: ChangeTx[]; pinOn?: boolean;
+  onRide: (r: Ride) => void; onChat: () => void; onHelp: () => void; onDone: () => void; onChanges: () => void; onProfile?: (p: Partial<Profile>) => void;
 }) {
   const toast = useToast();
+  const [sharing, setSharing] = useState(false);
+  const pin = usePickupPin(ride.id, pinOn && ['accepted', 'arrived'].includes(ride.status));
   const sb = supabase();
   const r = ride, disc = rideDisc(r), due = rideDue(r), w = +r.wallet_applied || 0;
   const [cancelling, setCancelling] = useState(false);
@@ -134,15 +137,8 @@ export function RideView({ ride, party, profile, payFn, unread, changes, onRide,
     <span className={`pill ${STATUS_PILL[r.status]}`}><span className="dot" />{STATUS_LABEL[r.status]}</span>
     <div className="steps">{[0, 1, 2, 3].map((i) => <span key={i} className={i <= idx ? 'on' : ''} />)}</div>
     <h2 style={{ marginTop: 10 }}>{r.status === 'requested' ? 'Looking for a nearby car…' : r.status === 'arrived' ? 'Your driver is outside' : r.status === 'in_progress' ? 'Enjoy the ride' : 'Your driver is coming'}</h2>
-    {party?.driver_name && (
-      <div className="driver-card" style={{ marginTop: 14 }}>
-        {party.driver_photo ? <img className="avatar photo" src={party.driver_photo} alt="" /> : <span className="avatar initials">{initials(party.driver_name)}</span>}
-        <div className="grow"><b>{party.driver_name}</b><div className="small muted" style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{party.color} {party.car}</div>
-          <div style={{ marginTop: 4 }}><span className="plate">{party.plate}</span></div>{eta && <div className="eta" style={{ marginTop: 3 }}>{eta}</div>}</div>
-        {party.driver_phone && <a className="circle green" href={`tel:${party.driver_phone}`} aria-label="Call driver"><Icon name="phone" /></a>}
-        <button className="circle green chat-btn" onClick={onChat} aria-label="Message driver"><Icon name="chat" />{unread > 0 && <span className="badge">{unread}</span>}</button>
-      </div>
-    )}
+    {party?.driver_name && <SafetyCard r={r} party={party} pin={pin} eta={eta} unread={unread} onChat={onChat} />}
+    <WomenWait r={r} />
     <div style={{ marginTop: 16 }}>
       <div className="kv"><span>Pickup</span><b>{r.pickup_address}</b></div>
       <div className="kv"><span>Drop-off</span><b>{r.dropoff_address}</b></div>
@@ -152,7 +148,10 @@ export function RideView({ ride, party, profile, payFn, unread, changes, onRide,
     </div>
     {payPanel}
     <ChangeCards list={changes} onDone={onChanges} />
-    <a className="btn wa block" style={{ marginTop: 14 }} target="_blank" rel="noopener" href={waLink(r.for_phone || '', share)}>Share trip on WhatsApp</a>
+    {r.for_name
+      ? <a className="btn wa block" style={{ marginTop: 14 }} target="_blank" rel="noopener" href={waLink(r.for_phone || '', share + (pin ? ` Pickup PIN for the driver: ${pin}` : ''))}>Send {r.for_name.split(' ')[0]} the trip and PIN on WhatsApp</a>
+      : <button className="btn wa block" style={{ marginTop: 14 }} onClick={() => setSharing(true)}><Icon name="users" size={18} /> Share my trip live</button>}
+    {sharing && <ShareTrip text={share} link={tripLink(r.share_token)} profile={profile} onProfile={(x) => onProfile?.(x)} onClose={() => setSharing(false)} />}
     {r.status === 'requested' && Date.now() - +new Date(r.requested_at) > 3 * 60000 && (
       <div className="wait-card"><b>Waiting too long?</b>
         <div className="small" style={{ margin: '4px 0 10px' }}>WhatsApp the Umdriveni office and we&apos;ll let you know as soon as a car is available.</div>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addDays, isSunday, settleText, totals, weekStart, type StatementRow } from './statements';
+import { addDays, isSunday, settleText, totals, weekStart, type StatementRow, balanceText, payOverLines } from './statements';
 
 const row = (o: Partial<StatementRow>): StatementRow => ({
   driver_id: 'd1', day: '2026-12-06', trips: 1, fares: 52, discounts: 0, cash_kept: 52, change_credit: 0, card_paid: 0, wallet_paid: 0,
@@ -23,9 +23,24 @@ describe('statement totals', () => {
     expect(t).toMatchObject({ trips: 2, days: 2, fares: 92, cash_kept: 47, earnings: 69, due: -22, discounts: 5 });
   });
   it('says who pays whom', () => {
-    expect(settleText(8)).toBe('Hand over R8.00 to Umdriveni');
+    expect(settleText(8)).toBe('Pay R8.00 to Umdriveni');
+    expect(balanceText(82.25)).toBe('You owe Umdriveni R82.25');
+    expect(balanceText(-5)).toBe('Umdriveni owes you R5.00');
+    expect(balanceText(0)).toBe('You’re all paid up');
+    expect(balanceText(10, 'office', 'Kanyiso')).toBe('Kanyiso still owes R10.00');
     expect(settleText(-22)).toBe('Umdriveni owes you R22.00');
     expect(settleText(0)).toBe('Nothing to settle');
     expect(settleText(8, 'office', 'Kanyiso')).toBe('Kanyiso owes you R8.00');
+  });
+});
+
+describe('what a driver pays over', () => {
+  it('adds up to cash kept − earnings, with the wallet change as its own line', () => {
+    // Kanyiso's real trips: share 82.25, change kept 37, card trip 32, discount 5 → 82.25
+    const lines = payOverLines({ commission: 82.25, change: 37, appPaid: 32, discounts: 5 });
+    const sum = lines.reduce((s, l) => s + (l.sign === '−' ? -l.amount : l.amount), 0);
+    expect(sum).toBeCloseTo(82.25);
+    expect(lines.map((l) => l.label)).toContain('Change you kept that went into riders’ wallets');
+    expect(payOverLines({ commission: 10, change: 0, appPaid: 0, discounts: 0 })).toHaveLength(1);
   });
 });

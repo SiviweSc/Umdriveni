@@ -41,6 +41,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const [quote, setQuote] = useState<Quote | null>(null);
   const [note, setNote] = useState('');
   const [pax, setPax] = useState(1);
+  const [women, setWomen] = useState(!!initialProfile.women_comfort);
   const [pay, setPay] = useState<'cash' | 'card'>('cash');
   const [forOther, setForOther] = useState(false);
   const [forName, setForName] = useState(''), [forPhone, setForPhone] = useState('');
@@ -379,6 +380,12 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   // ---------- book
   const requestRide = async (reset: () => void) => {
     if (!pickup || !dropoff || !quote) return reset();
+    // Women's comfort: saved on the profile, and copied onto the ride as it's booked
+    if (settings.womens_comfort && women !== !!profile.women_comfort) {
+      const { error: we } = await sb.rpc('set_women_comfort', { p_on: women });
+      if (we) { reset(); return toast(errorText(we), true); }
+      setProfile({ ...profile, women_comfort: women });
+    }
     if (forOther && (!forName.trim() || forPhone.replace(/\D/g, '').length < 9)) { reset(); return toast("Add the passenger's name and cellphone number", true); }
     const { data, error } = await sb.rpc('request_ride', {
       p_pickup_lat: pickup.lat, p_pickup_lng: pickup.lng, p_pickup_address: (note.trim() ? `${pickup.name} (${note.trim()})` : pickup.name).slice(0, 200),
@@ -420,7 +427,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const ready = !!(pickup && dropoff);
   let body;
   if (ride) {
-    body = <RideView ride={ride} party={party} profile={profile} payFn={cards.fn} unread={chat.unread} changes={changes}
+    body = <RideView ride={ride} party={party} profile={profile} pinOn={!!settings.pickup_pin} onProfile={(x) => setProfile((p) => ({ ...p, ...x }))} payFn={cards.fn} unread={chat.unread} changes={changes}
       onRide={setRide} onChat={() => { chat.clear(); setChatFor({ ride, name: party?.driver_name }); }} onHelp={() => setHelp({ ride })} onDone={resetBooking} onChanges={() => { loadChanges(); loadWallet(); }} />;
     if (ride.status === 'requested' && !notif) body = <>{body}<div className="notify-card" style={{ marginTop: 12 }}><span className="ic"><Icon name="bell" /></span><div className="grow"><b>Turn on notifications</b><div className="small">We&apos;ll tell you the moment a driver accepts, even if you leave the app.</div></div><button className="btn sm" onClick={() => enableNotifications().then(() => setNotif(notificationsOn()))}>Allow</button></div></>;
   } else if (mapPick) {
@@ -472,6 +479,12 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
           <div><div className="small" style={{ fontWeight: 800 }}>Passengers</div><div className="tiny muted">{pax <= 2 ? 'Small' : pax <= 4 ? 'Medium' : 'Van'} car or bigger</div></div>
           <div className="stepper"><button aria-label="Fewer passengers" disabled={pax <= 1} onClick={() => setPax(pax - 1)}>−</button><b>{pax}</b><button aria-label="More passengers" disabled={pax >= 6} onClick={() => setPax(pax + 1)}>+</button></div>
         </div>
+        {settings.womens_comfort && (
+          <label className="women-row">
+            <span className="grow"><span className="small" style={{ fontWeight: 800 }}>Women&apos;s comfort</span><span className="tiny muted" style={{ display: 'block' }}>Ask for a female driver. It can take a little longer if none is free nearby.</span></span>
+            <input type="checkbox" className="switch" checked={women} onChange={(e) => setWomen(e.target.checked)} />
+          </label>
+        )}
         <div style={{ marginTop: 14 }}><div className="small" style={{ fontWeight: 800 }}>Payment method</div>
           <div className="paychips">
             <button className={pay === 'card' ? 'on' : ''} disabled={!cards.on} onClick={() => setPay('card')}>Card<small>{cards.on ? 'pay in app' : 'coming soon'}</small></button>

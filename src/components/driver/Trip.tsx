@@ -1,6 +1,6 @@
 'use client';
 import { Icon } from '@/components/Icon';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { callFn } from '@/lib/api';
 import { memory } from '@/lib/session';
@@ -42,6 +42,10 @@ export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onC
   const setCashIn = (v: number) => { setCashInState(v); memory.set(`cash_${ride.id}`, v); };
   const [busy, setBusy] = useState(false);
   const [cancelling, setCancelling] = useState(false);
+  // safety: the rider's 4-digit PIN, needed to start the trip when the office has it switched on
+  const [pinOn, setPinOn] = useState(false);
+  const [pin, setPin] = useState('');
+  useEffect(() => { supabase().from('settings').select('pickup_pin').eq('id', 1).maybeSingle().then(({ data }) => setPinOn(!!(data as { pickup_pin?: boolean } | null)?.pickup_pin)); }, []);
   const p = party ?? { rider_name: '', rider_phone: '', rider_photo: '', for_name: '', for_phone: '' };
   const name = p.for_name || p.rider_name || 'Rider', phone = p.for_phone || p.rider_phone;
   const cardPending = ride.payment_method === 'card' && due > 0 && ride.pay_status !== 'paid';
@@ -56,9 +60,10 @@ export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onC
     const sb = supabase();
     let res;
     if (next[0] === 'start') {
+      if (pinOn && !/^\d{4}$/.test(pin)) { setBusy(false); return toast(`Ask ${name.split(' ')[0]} for the 4-digit PIN in their app`, true); }
       if (cash && cashIn < due) { setBusy(false); return toast(`Collect at least ${money(due)} before starting`, true); }
       if (cash && !confirm(`You received ${money2(cashIn)} cash for a ${money(due)} fare${change > 0 ? `.\n\n${money2(change)} change will go to the rider's Umdriveni wallet` : ''}.\n\nStart the trip?`)) { setBusy(false); return; }
-      res = await sb.rpc('start_trip', { p_ride_id: ride.id, p_cash_received: cash ? cashIn : null });
+      res = await sb.rpc('start_trip', { p_ride_id: ride.id, p_cash_received: cash ? cashIn : null, ...(pinOn ? { p_pin: pin } : {}) });
     } else res = await sb.rpc('advance_ride', { p_ride_id: ride.id, p_status: next[0] });
     setBusy(false);
     if (res.error) return toast(errorText(res.error), true);
@@ -118,6 +123,13 @@ export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onC
                 {change > 0 && <div className="notice" style={{ marginTop: 8 }}>No change? <b>{money2(change)}</b> goes to the rider&apos;s Umdriveni wallet (they confirm it). You keep the cash, so it&apos;s added to what you hand over to Umdriveni. Give change in cash if you can.</div>}
               </>}
             </div></div>)}
+      {pinOn && ride.status === 'arrived' && (
+        <div className="pin-entry">
+          <label htmlFor="pin" className="small" style={{ fontWeight: 800 }}>Rider&apos;s pickup PIN</label>
+          <div className="tiny muted">Ask {name.split(' ')[0]} for the 4 digits in their app{p.for_name ? ' (the person who booked sent it to them)' : ''}. It makes sure you have the right rider.</div>
+          <input id="pin" className="input pin-input" inputMode="numeric" autoComplete="one-time-code" maxLength={4} placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
+        </div>
+      )}
       <a className="btn ghost block" style={{ marginTop: 14 }} href={nav} target="_blank" rel="noopener">Navigate to {ride.status === 'in_progress' ? 'drop-off' : 'pickup'}</a>
       <button className={`btn ${next[0] === 'completed' ? 'green' : 'sun'} block`} style={{ marginTop: 10 }} disabled={busy || (next[0] === 'start' && cardPending)} onClick={go}>{next[1]}</button>
       {ride.status !== 'in_progress' && <button className="btn ghost block" style={{ marginTop: 10, color: 'var(--red)' }} onClick={() => setCancelling(true)}>{ride.status === 'arrived' ? "Rider didn't show up / cancel" : 'Cancel trip'}</button>}

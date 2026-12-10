@@ -6,6 +6,9 @@ export type Role = 'rider' | 'driver' | 'admin' | 'partner';
 export type RideStatus = 'requested' | 'accepted' | 'arrived' | 'in_progress' | 'completed' | 'cancelled';
 
 export interface Profile {
+  gender?: 'female' | 'male' | null;
+  women_comfort?: boolean;
+  trusted_contacts?: { name: string; phone: string }[];
   id: string;
   email: string;
   full_name: string;
@@ -46,6 +49,10 @@ export interface Region {
 
 export interface Settings {
   id: number;
+  pickup_pin?: boolean;
+  womens_comfort?: boolean;
+  block_overdue_days?: number;
+  weekly_pay_min?: number;
   currency: string;
   base_fare: number;
   per_km: number;
@@ -75,6 +82,7 @@ export interface Settings {
 }
 
 export interface Ride {
+  women_only?: boolean;
   id: string;
   rider_id: string | null;
   driver_id: string | null;
@@ -211,7 +219,7 @@ export interface WalletTx {
 export interface DriverApplication {
   id: string;
   created_at: string;
-  status: 'new' | 'interview' | 'approved' | 'rejected';
+  status: 'new' | 'reviewing' | 'interview' | 'documents' | 'approved' | 'rejected';
   full_name: string;
   id_number: string | null;
   date_of_birth: string | null;
@@ -236,6 +244,12 @@ export interface DriverApplication {
   reference_name: string | null;
   reference_phone: string | null;
   admin_notes: string | null;
+  interview_at: string | null;
+  interview_place: string | null;
+  docs_needed: string[] | null;
+  reject_reason: string | null;
+  updates: { status: string; at: string; by: string | null; message: string | null }[];
+  last_update_at: string | null;
   files: Record<string, string>;
 }
 
