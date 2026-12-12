@@ -46,6 +46,7 @@ export function RiderApp() {
       if (!p || !s) return setState({ k: 'blocked', text: 'We could not load your account. Check your connection and try again.' });
       if (p.role === 'driver') { location.replace('/driver'); return; }
       if (p.role === 'partner') { location.replace('/admin'); return; }
+      if (p.role === 'ops') { location.replace('/go'); return; }
       if (!p.is_active) return setState({ k: 'blocked', text: 'Your Umdriveni account has been suspended. Contact the Umdriveni office on WhatsApp 064 530 9892.' });
       if (p.role !== 'admin' && p.terms_version !== TERMS_VERSION) { location.replace('/?next=ride'); return; } // accept the terms first
       setState({ k: 'ready', profile: p, settings: s, regions: regs ?? [] });

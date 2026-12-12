@@ -3,6 +3,7 @@
 //   1. the signature matches (with the passphrase)   2. PayFast's own server confirms it (query/validate → VALID)
 //   3. the merchant is ours and the amount is the trip's amount   4. the payment is COMPLETE
 // It also records the sender's IP against PayFast's servers in the log. Everything is logged in payfast_itn.
+// v7: saves the card token when the rider asked to keep their card (custom_str2 = "save").
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { md5, pfConfig, phpEncode } from "./pf.ts";
@@ -57,10 +58,16 @@ Deno.serve(async (req) => {
     return ok();
   }
 
-  const { data: ride } = await sb.from("rides").select("id,est_fare,discount_amount,wallet_applied,pay_status,payment_method").eq("id", d.m_payment_id).maybeSingle();
+  const { data: ride } = await sb.from("rides").select("id,rider_id,est_fare,discount_amount,wallet_applied,pay_status,payment_method").eq("id", d.m_payment_id).maybeSingle();
   if (!ride) return fail("trip not found");
   const due = Math.round((Number(ride.est_fare) - Number(ride.discount_amount || 0) - Number(ride.wallet_applied || 0)) * 100) / 100;
   if (Math.abs(Number(d.amount_gross) - due) > 0.01) return fail(`amount ${d.amount_gross} is not the R${due.toFixed(2)} due`);
+
+  // the rider ticked "save my card": keep PayFast's token (never the card number) for one-tap payments
+  if (d.payment_status === "COMPLETE" && d.token && d.custom_str2 === "save" && d.custom_str1 && d.custom_str1 === ride.rider_id) {
+    const added = new Date().toLocaleDateString("en-ZA", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Johannesburg" });
+    await sb.from("saved_cards").upsert({ user_id: d.custom_str1, provider: "payfast", token: d.token, label: `Card saved ${added}` }, { onConflict: "user_id,token", ignoreDuplicates: true });
+  }
 
   // 4. only a completed payment marks the trip paid
   if (d.payment_status === "COMPLETE") {

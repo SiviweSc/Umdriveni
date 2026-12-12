@@ -1,14 +1,14 @@
 'use client';
 import { SafetyCard, ShareTrip, usePickupPin, WomenWait } from './Safety';
 import { Icon } from '@/components/Icon';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
 import { HELP_WA } from '@/lib/help';
 import { STATUS_LABEL, initials, waLink } from '@/lib/util';
 import { money, money2, when } from '@/lib/money';
 import type { Profile, Ride } from '@/lib/database.types';
 import { discLabel, etaMins, rideDisc, rideDue, CANCEL_REASONS } from '@/lib/rider';
-import { payByCard, verifyPayment } from '@/lib/pay';
+import { logPay, payByCard, paySavedCard, removeSavedCard, verifyPayment, type CardGateway } from '@/lib/pay';
 import { STATUS_PILL } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 
@@ -59,10 +59,72 @@ export function CancelSheet({ onCancel, onKeep }: { onCancel: (reason: string) =
 }
 
 /** The ride the rider booked: finding a driver → on the way → arrived → on the trip → arrived / cancelled. */
-export function RideView({ ride, party, profile, payFn, unread, changes, pinOn = false, onRide, onChat, onHelp, onDone, onChanges, onProfile }: {
-  ride: Ride; party: Party | null; profile: Profile; payFn: 'payfast' | 'yoco'; unread: number; changes: ChangeTx[]; pinOn?: boolean;
+
+const TIPS = [5, 10, 20, 50];
+/** Cash tip for the driver: 100% theirs, outside the fare. */
+export function TipPicker({ r, driver, onRide }: { r: Ride; driver?: string | null; onRide: (r: Ride) => void }) {
+  const toast = useToast();
+  const [other, setOther] = useState(false), [val, setVal] = useState(''), [busy, setBusy] = useState(false);
+  const first = String(driver || 'your driver').trim().split(/\s+/)[0];
+  const tip = +(r.tip_amount ?? 0);
+  const set = async (n: number) => {
+    setBusy(true);
+    const { data, error } = await supabase().rpc('add_tip', { p_ride_id: r.id, p_amount: n });
+    setBusy(false);
+    if (error) return toast(errorText(error), true);
+    onRide(data as Ride); setOther(false); setVal('');
+    toast(n > 0 ? `Thank you! Give ${first} ${money(n)} cash.` : 'Tip removed');
+  };
+  return <div className="tip-card">
+    <div className="row" style={{ gap: 10 }}><span className="tip-ic">💚</span><div className="grow"><b>{tip > 0 ? `Tip ${money(tip)} for ${first}` : `Tip ${first}?`}</b>
+      <div className="tiny muted">{tip > 0 ? `Hand it over in cash. 100% goes to ${first}.` : 'Cash only, 100% to your driver. Optional.'}</div></div></div>
+    <div className="chips" style={{ marginTop: 10, flexWrap: 'wrap' }}>
+      {TIPS.map((n) => <button key={n} className={tip === n ? 'on' : ''} disabled={busy} onClick={() => set(tip === n ? 0 : n)}>{money(n)}</button>)}
+      <button className={other || (tip > 0 && !TIPS.includes(tip)) ? 'on' : ''} disabled={busy} onClick={() => setOther(!other)}>Other</button>
+      {tip > 0 && <button disabled={busy} onClick={() => set(0)}>No tip</button>}
+    </div>
+    {other && <div className="promo-row" style={{ marginTop: 8 }}><input className="input" inputMode="numeric" maxLength={3} value={val} onChange={(e) => setVal(e.target.value.replace(/\D/g, ''))} placeholder="Amount in rand" autoFocus />
+      <button className="btn sm" disabled={busy || !+val} onClick={() => set(Math.min(500, +val))}>Add tip</button></div>}
+  </div>;
+}
+
+/** Pops up when a driver accepts a card trip: pay in one tap (saved card) or with card details, or switch to cash. */
+function PaySheet({ due, arrived, cards, busy, onSaved, onCard, onCash, onClose, onRemoveCard }: {
+  due: number; arrived: boolean; cards: CardGateway; busy: boolean; onSaved: () => void; onCard: (save: boolean) => void; onCash: () => void; onClose: () => void; onRemoveCard: () => void;
+}) {
+  const [save, setSave] = useState(true);
+  const [other, setOther] = useState(false);
+  const saved = cards.card && !other;
+  return (
+    <div className="overlay" onClick={(e) => e.target === e.currentTarget && !busy && onClose()}>
+      <div className="menu pay-sheet">
+        <div className="pay-amount"><Icon name="card" size={22} /><span>Pay {money(due)}</span></div>
+        <h3 style={{ fontSize: 20, marginTop: 8 }}>{arrived ? 'Your driver is outside' : 'Your driver is on the way'}</h3>
+        <p className="small muted" style={{ margin: '4px 0 14px' }}>{arrived ? 'Pay now and the trip can start straight away.' : "Pay now so your driver can start the trip as soon as you're in."} It takes a few seconds.</p>
+        {saved ? <>
+          <button className="btn sun block lg" disabled={busy} onClick={onSaved}>{busy ? 'Paying…' : `Pay ${money(due)} with saved card`}</button>
+          <p className="tiny muted" style={{ textAlign: 'center', margin: '6px 0 0' }}>{cards.card!.label} · PayFast</p>
+          <button className="link small" style={{ display: 'block', margin: '10px auto 0' }} disabled={busy} onClick={() => setOther(true)}>Use a different card</button>
+        </> : <>
+          <button className="btn sun block lg" disabled={busy} onClick={() => onCard(save && !!cards.canSave)}>{busy ? 'Opening secure payment…' : `Pay ${money(due)} by card`}</button>
+          {cards.canSave && <label className="save-card"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /><span><b>Save my card for next time</b><span className="tiny muted" style={{ display: 'block' }}>Next trip you pay in one tap. PayFast keeps your card, Umdriveni never sees the number.</span></span></label>}
+          <p className="tiny muted" style={{ margin: '8px 0 0' }}>PayFast&apos;s secure window opens. Visa, Mastercard and most South African bank cards work.</p>
+        </>}
+        <div className="row" style={{ gap: 8, marginTop: 14 }}>
+          <button className="btn ghost grow" disabled={busy} onClick={onCash}>Pay cash instead</button>
+          <button className="btn ghost grow" disabled={busy} onClick={onClose}>Not now</button>
+        </div>
+        {cards.card && <button className="link tiny" style={{ display: 'block', margin: '12px auto 0', color: 'var(--muted)' }} disabled={busy} onClick={onRemoveCard}>Remove my saved card</button>}
+      </div>
+    </div>
+  );
+}
+
+export function RideView({ ride, party, profile, cards, onCards, unread, changes, pinOn = false, onRide, onChat, onHelp, onDone, onChanges, onProfile }: {
+  ride: Ride; party: Party | null; profile: Profile; cards: CardGateway; onCards: () => void; unread: number; changes: ChangeTx[]; pinOn?: boolean;
   onRide: (r: Ride) => void; onChat: () => void; onHelp: () => void; onDone: () => void; onChanges: () => void; onProfile?: (p: Partial<Profile>) => void;
 }) {
+  const payFn = cards.fn;
   const toast = useToast();
   const [sharing, setSharing] = useState(false);
   const pin = usePickupPin(ride.id, pinOn && ['accepted', 'arrived'].includes(ride.status));
@@ -84,10 +146,37 @@ export function RideView({ ride, party, profile, payFn, unread, changes, pinOn =
     if (error) return toast(errorText(error), true);
     onRide(data as Ride);
   };
-  const pay = async () => {
+  const [payOpen, setPayOpen] = useState(false);
+  const cardDue = r.payment_method === 'card' && r.pay_status !== 'paid' && ['accepted', 'arrived'].includes(r.status) && due >= 5;
+  // a driver accepted (or arrived) and the card isn't paid: bring up the payment straight away
+  const shownFor = useRef('');
+  useEffect(() => {
+    if (!cardDue || confirming) return;
+    const key = `${r.id}-${r.status}`;
+    if (shownFor.current === key) return;
+    shownFor.current = key;
+    try { navigator.vibrate?.([200, 100, 200]); } catch { /* no vibration */ }
+    setPayOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cardDue, r.status, r.id]);
+  const paySaved = async () => {
     setPayBusy(true);
     try {
-      const res = await payByCard(r.id, payFn);
+      if (await paySavedCard(r.id)) { setPayOpen(false); onRide({ ...r, pay_status: 'paid', paid_amount: due } as Ride); toast('Paid with your saved card. Your driver can start the trip.'); }
+      else { toast('Payment is being confirmed. Check again in a moment.'); }
+    } catch (e) { toast(errorText(e), true); onCards(); }
+    setPayBusy(false);
+  };
+  const removeCard = async () => {
+    if (!cards.card || !confirm('Remove your saved card? You can save a card again next time you pay.')) return;
+    try { await removeSavedCard(cards.card.id); toast('Saved card removed'); onCards(); } catch (e) { toast(errorText(e), true); }
+  };
+  const pay = async (save = false) => {
+    setPayBusy(true);
+    try {
+      const res = await payByCard(r.id, payFn, { save });
+      if (res.result !== 'cancelled') setPayOpen(false);
+      if (res.result === 'paid' && save) setTimeout(onCards, 8000); // PayFast sends the saved card a few seconds after paying
       if (res.result === 'cancelled') toast('Payment cancelled. You can try again or switch to cash.', true);
       if (res.result === 'paid') {
         setConfirming(true); toast('Payment successful. Your driver can start the trip.');
@@ -102,7 +191,7 @@ export function RideView({ ride, party, profile, payFn, unread, changes, pinOn =
     setPayBusy(false);
   };
   const check = async () => { const v = await verifyPayment(r.id, payFn); if (v.pay_status) onRide({ ...r, ...v } as Ride); toast(v.pay_status === 'paid' ? 'Payment received. Thank you!' : 'Not paid yet. If you were charged, it can take a minute to show.', v.pay_status !== 'paid'); };
-  const toCash = async () => { const { data, error } = await sb.rpc('switch_to_cash', { p_ride_id: r.id }); if (error) return toast(errorText(error), true); onRide(data as Ride); toast('Switched to cash. Pay your driver at pickup'); };
+  const toCash = async () => { logPay(r.id, 'app:switched-to-cash'); const { data, error } = await sb.rpc('switch_to_cash', { p_ride_id: r.id }); if (error) return toast(errorText(error), true); setPayOpen(false); onRide(data as Ride); toast('Switched to cash. Pay your driver at pickup'); };
 
   if (r.status === 'completed') return <Completed r={r} party={party} paidHow={paidHow()} changes={changes} onChanges={onChanges} onChat={onChat} onDone={onDone} onRide={onRide} />;
   if (r.status === 'cancelled') return <>
@@ -118,14 +207,17 @@ export function RideView({ ride, party, profile, payFn, unread, changes, pinOn =
     ? `ETA ${etaMins({ lat: party.driver_lat, lng: party.driver_lng }, r.status === 'accepted' ? { lat: r.pickup_lat, lng: r.pickup_lng } : { lat: r.dropoff_lat, lng: r.dropoff_lng })} min ${r.status === 'accepted' ? 'away' : 'to drop-off'}` : '';
   const wl = <>{disc > 0 && <div className="tiny" style={{ marginTop: 2 }}>{money(disc)} off ({discLabel(r)}).</div>}{w > 0 && <div className="tiny" style={{ marginTop: 2 }}>{money2(w)} already paid from your wallet.</div>}</>;
   let payPanel = null;
-  if (r.status === 'in_progress') payPanel = <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Trip paid</b><div className="small">{paidHow()}</div></div></div>;
+  if (r.status === 'in_progress') payPanel = <><div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Trip paid</b><div className="small">{paidHow()}</div></div></div><TipPicker r={r} driver={party?.driver_name} onRide={onRide} /></>;
   else if (!due) payPanel = <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Nothing to pay at pickup</b><div className="small">Covered by your {[w && 'wallet', disc && 'discount'].filter(Boolean).join(' and ')}.</div></div></div>;
   else if (r.payment_method === 'card') {
     if (r.pay_status === 'paid') payPanel = <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Paid by card ✓</b><div className="small">Your driver can start the trip as soon as you&apos;re in.</div>{wl}</div></div>;
     else if (confirming) payPanel = <div className="pay-panel ok"><Icon name="shield" size={22} /><div className="grow"><b>Card payment received</b><div className="small">{payFn === 'yoco' ? 'Yoco' : 'PayFast'} is confirming it. This takes a few seconds.</div><button className="link small" style={{ marginTop: 6 }} onClick={check}>Check now</button></div></div>;
     else if (r.status === 'requested') payPanel = <div className="pay-panel"><Icon name="card" size={22} /><div><b>Pay {money(due)} by card</b><div className="small">As soon as a driver accepts, before the trip starts.</div>{wl}</div></div>;
     else payPanel = <div className="pay-panel due"><div className="row" style={{ gap: 12 }}><Icon name="card" size={22} /><div className="grow"><b>Pay {money(due)} now</b><div className="small">Your driver can&apos;t start the trip until it&apos;s paid.</div>{wl}</div></div>
-      <button className="btn sun block" style={{ marginTop: 10 }} disabled={payBusy} onClick={pay}>{payBusy ? 'Opening secure payment…' : `Pay ${money(due)} by card`}</button>
+      {cards.card
+        ? <button className="btn sun block" style={{ marginTop: 10 }} disabled={payBusy} onClick={paySaved}>{payBusy ? 'Paying…' : `Pay ${money(due)} with saved card`}</button>
+        : <button className="btn sun block" style={{ marginTop: 10 }} disabled={payBusy} onClick={() => setPayOpen(true)}>{payBusy ? 'Opening secure payment…' : `Pay ${money(due)} by card`}</button>}
+      {cards.card && <button className="link small" style={{ marginTop: 8, display: 'block' }} disabled={payBusy} onClick={() => setPayOpen(true)}>Use a different card</button>}
       {r.pay_status === 'pending' && <button className="btn ghost block" style={{ marginTop: 8 }} onClick={check}>I&apos;ve paid. Check again</button>}
       <button className="link small" style={{ marginTop: 8 }} onClick={toCash}>Card not working? Pay cash instead</button></div>;
   } else payPanel = <div className={`pay-panel ${r.status === 'arrived' ? 'due' : ''}`}><Icon name="cash" size={22} /><div><b>Have {money(due)} cash ready</b><div className="small">Pay your driver at pickup, before the trip starts. If they don&apos;t have change, the change goes to your Umdriveni wallet.</div>{wl}</div></div>;
@@ -161,6 +253,7 @@ export function RideView({ ride, party, profile, payFn, unread, changes, pinOn =
     <button className="btn ghost block" style={{ marginTop: 10 }} onClick={onHelp}>Help</button>
     {r.status !== 'in_progress' && <button className="btn ghost block" style={{ marginTop: 10 }} onClick={() => setCancelling(true)}>Cancel ride</button>}
     {cancelling && <CancelSheet onCancel={cancel} onKeep={() => setCancelling(false)} />}
+    {payOpen && cardDue && <PaySheet due={due} arrived={r.status === 'arrived'} cards={cards} busy={payBusy} onSaved={paySaved} onCard={pay} onCash={toCash} onClose={() => setPayOpen(false)} onRemoveCard={removeCard} />}
   </>;
 }
 
@@ -182,6 +275,7 @@ function Completed({ r, party, paidHow, changes, onChanges, onChat, onDone, onRi
     <h2>You&apos;ve arrived</h2>
     <div className="fare" style={{ margin: '14px 0' }}><div><div className="lbl">Trip paid</div><div className="sub">{paidHow}</div></div><div className="price">✓ {money((+(r.final_fare ?? 0) || +r.est_fare) - rideDisc(r))}</div></div>
     <ChangeCards list={changes} onDone={onChanges} />
+    {r.completed_at && Date.now() - +new Date(r.completed_at) < 24 * 36e5 && <TipPicker r={r} driver={party?.driver_name} onRide={onRide} />}
     <div style={{ marginTop: 8 }}><div className="kv"><span>Distance</span><b>{(+r.est_distance_km).toFixed(1)} km</b></div><div className="kv"><span>Driver</span><b>{party?.driver_name}</b></div><div className="kv"><span>When</span><b>{when(r.completed_at)}</b></div></div>
     <p className="small" style={{ marginTop: 14, fontWeight: 800 }}>Rate your driver</p>
     <div className="stars">{[1, 2, 3, 4, 5].map((n) => <button key={n} className={s >= n ? 'on' : ''} disabled={busy} onClick={() => rate(n)} aria-label={`${n} star${n > 1 ? 's' : ''}`}>★</button>)}</div>

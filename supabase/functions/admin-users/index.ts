@@ -1,4 +1,4 @@
-// Umdriveni "admin-users": the admin creates driver, partner (or admin) accounts with a temporary password,
+// Umdriveni "admin-users": the admin creates driver, partner, operations manager (ops) or admin accounts with a temporary password,
 // and can reset a password. Only a signed-in admin (or the database itself) may call it.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -34,10 +34,10 @@ Deno.serve(async (req) => {
   if (b.action === "create_user") {
     const email = String(b.email || "").trim().toLowerCase();
     const password = String(b.password || "");
-    const role = ["admin", "partner"].includes(b.role) ? b.role : "driver";
+    const role = ["admin", "partner", "ops"].includes(b.role) ? b.role : "driver";
     const { data: reg } = await sb.from("regions").select("id").eq("id", b.region || "sterkspruit").maybeSingle();
     if (!reg) return out({ error: "Pick a valid area" }, 400);
-    const region = role === "admin" ? null : reg.id;
+    const region = role === "admin" || role === "ops" ? null : reg.id;
     if (!/^\S+@\S+\.\S+$/.test(email)) return out({ error: "Enter a valid email address" }, 400);
     if (password.length < 8) return out({ error: "Temporary password must be at least 8 characters" }, 400);
     const { data, error } = await sb.auth.admin.createUser({
@@ -61,8 +61,17 @@ Deno.serve(async (req) => {
     const { error } = await sb.auth.admin.updateUserById(b.user_id, { password });
     if (error) return out({ error: error.message }, 400);
     const { data: p } = await sb.from("profiles").select("role").eq("id", b.user_id).single();
-    if (p?.role === "driver" || p?.role === "partner") await sb.from("profiles").update({ must_change_password: true }).eq("id", b.user_id);
+    if (p?.role === "driver" || p?.role === "partner" || p?.role === "ops") await sb.from("profiles").update({ must_change_password: true }).eq("id", b.user_id);
     return out({ ok: true });
+  }
+
+  if (b.action === "set_active") { // switch an operations manager's access off or on
+    const { data: p } = await sb.from("profiles").select("role").eq("id", b.user_id).single();
+    if (p?.role !== "ops") return out({ error: "Only operations manager accounts can be switched here" }, 400);
+    const on = String(b.active) === "true";
+    const { error } = await sb.from("profiles").update({ is_active: on }).eq("id", b.user_id);
+    if (!error) await sb.auth.admin.updateUserById(b.user_id, { ban_duration: on ? "none" : "876000h" });
+    return error ? out({ error: error.message }, 400) : out({ ok: true });
   }
 
   if (b.action === "set_role") { // used once to make the first admin

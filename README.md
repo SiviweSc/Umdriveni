@@ -447,3 +447,13 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - New public page `/delete-data` (Google Play "partial data deletion" URL): form stores requests in `data_requests` via `submit_data_request` (anon, rate-limited); only owners can read/update.
 - Admin → People → Data deletion requests: matches the account, WhatsApp/email to confirm, mark done or declined with a note.
 - Links from delete-account, privacy policy (section 8) and sitemap.
+
+## v45 — Operations managers, dispatch console, cash tips, card payments fixed + saved cards
+- **Operations manager role (`ops`)**: Admin → People → Operations team creates logins (`admin-users` v5: `create_user` role ops, `set_active`). Ops can read rides, drivers, driver status, cars and offers (RLS `*_ops_read`), and can `assign_ride` / `redispatch_ride`. No money, settings or admin screens: signing in anywhere sends them to `/go`.
+- **Dispatch console `/go`** (link only, not shown in the app; noindex): for the super admin and ops on a phone. Requests (offer status, timers, assign / offer to nearest / open to all), On trips, Drivers (online/free/busy, call/WhatsApp). New requests ring until handled, vibrate and notify; push alerts via `notify` v12 (office = admin + ops).
+- **Cash tips**: `rides.tip_amount`, `add_tip()` (rider, during the trip or within 24 h of finishing, R0–R500). 100% to the driver, outside the fare and commission; the driver gets a push and sees it on the trip.
+- **Card payments**: diagnosis showed riders never started a payment after the driver accepted (the Pay button was easy to miss). Now a pay sheet pops up the moment a driver accepts or arrives, and the rider gets a "pay now" push. `payfast` v7: `save` (PayFast tokenization, `subscription_type=2`; token stored server-side in `saved_cards` by `payfast-itn` v7), `charge_saved` (ad hoc charge, one tap), every step logged in `pay_attempts` (`log_pay()` from the app). Riders remove a saved card from the pay sheet or booking screen.
+- PayFast: saving cards needs **Tokenization / Adhoc payments enabled** on the PayFast account and a passphrase. If it isn't enabled, payments still work, just without saving.
+
+## v45.1 — Animated opening screen
+- `#boot` splash in `src/app/layout.tsx` (pure HTML/CSS, shows before any JavaScript loads): pin drops in with pulse rings, name fades up, a car drives along a moving road, loading dots. Hides after page load (at least 1.3 s, at most 7 s); respects reduced-motion.

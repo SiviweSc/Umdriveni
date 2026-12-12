@@ -1,11 +1,20 @@
 'use client';
 import { callFn, goToGateway } from './api';
+import { supabase } from './supabase';
 
-/** Which card gateway is on ('payfast' or 'yoco') and whether it's connected. */
-export async function cardGateway(): Promise<{ fn: 'payfast' | 'yoco'; on: boolean }> {
+export interface SavedCard { id: string; label: string; added: string }
+export interface CardGateway { fn: 'payfast' | 'yoco'; on: boolean; card?: SavedCard | null; canSave?: boolean }
+
+/** Note a step of a card payment (for the office to trace problems). Never throws. */
+export function logPay(rideId: string, step: string, detail?: string) {
+  supabase().rpc('log_pay', { p_ride_id: rideId, p_step: step, p_detail: detail ?? null }).then(() => {}, () => {});
+}
+
+/** Which card gateway is on ('payfast' or 'yoco'), whether it's connected, and the rider's saved card. */
+export async function cardGateway(): Promise<CardGateway> {
   try {
-    const pf = await callFn<{ provider?: string; connected?: boolean }>('payfast', { action: 'status' });
-    if (pf.provider === 'payfast') return { fn: 'payfast', on: !!pf.connected };
+    const pf = await callFn<{ provider?: string; connected?: boolean; card?: SavedCard | null; canSave?: boolean }>('payfast', { action: 'status' });
+    if (pf.provider === 'payfast') return { fn: 'payfast', on: !!pf.connected, card: pf.card ?? null, canSave: !!pf.canSave };
     if (pf.provider === 'off') return { fn: 'payfast', on: false };
   } catch { /* fall through to Yoco */ }
   try { const y = await callFn<{ connected?: boolean }>('yoco', { action: 'status' }); return { fn: 'yoco', on: !!y.connected }; } catch { return { fn: 'yoco', on: false }; }
@@ -34,21 +43,48 @@ type Checkout = { onsite?: boolean; uuid?: string; engine?: string; amount?: num
  * Pay for a trip by card. PayFast Onsite opens its secure card window over the app; otherwise the browser goes to the gateway's page.
  * Resolves 'paid' (the gateway says it went through: confirm with verify), 'cancelled', or 'left' (sent to the gateway's page).
  */
-export async function payByCard(rideId: string, fn: 'payfast' | 'yoco'): Promise<{ result: 'paid' | 'cancelled' | 'left'; amount?: number }> {
-  const data = await callFn<Checkout>(fn, { action: 'checkout', ride_id: rideId, onsite: true });
-  if (data.test_paid) return { result: 'paid', amount: data.amount }; // QA test account: simulated
+export async function payByCard(rideId: string, fn: 'payfast' | 'yoco', opts: { save?: boolean } = {}): Promise<{ result: 'paid' | 'cancelled' | 'left'; amount?: number }> {
+  logPay(rideId, 'app:pay-tapped', `${fn}${opts.save ? ' save' : ''} · ${navigator.userAgent.slice(0, 120)}`);
+  let data: Checkout & { paid?: boolean };
+  try { data = await callFn<Checkout & { paid?: boolean }>(fn, { action: 'checkout', ride_id: rideId, onsite: true, save: !!opts.save }); }
+  catch (e) { logPay(rideId, 'app:checkout-error', e instanceof Error ? e.message : String(e)); throw e; }
+  if (data.test_paid || data.paid) return { result: 'paid', amount: data.amount }; // QA test account (simulated), or already paid
   if (data.onsite && data.uuid && data.engine) {
-    try { await loadPayfast(data.engine); } catch {
+    try { await loadPayfast(data.engine); } catch (e) {
+      logPay(rideId, 'app:engine-failed', e instanceof Error ? e.message : String(e));
       if (goToGateway(data.fallback)) return { result: 'left' };
       throw new Error('Could not open PayFast. Check your connection and try again.');
     }
-    return new Promise((done) => window.payfast_do_onsite_payment!({ uuid: data.uuid! }, (ok) => {
-      closePayfastWindow();
-      done(ok === true ? { result: 'paid', amount: data.amount } : { result: 'cancelled' });
-    }));
+    return new Promise((done) => {
+      try {
+        window.payfast_do_onsite_payment!({ uuid: data.uuid! }, (ok) => {
+          closePayfastWindow();
+          logPay(rideId, ok === true ? 'app:window-paid' : 'app:window-closed');
+          done(ok === true ? { result: 'paid', amount: data.amount } : { result: 'cancelled' });
+        });
+      } catch (e) {
+        // PayFast's window could not open on this phone: use PayFast's own page instead
+        logPay(rideId, 'app:window-error', e instanceof Error ? e.message : String(e));
+        if (goToGateway(data.fallback)) done({ result: 'left' }); else done({ result: 'cancelled' });
+      }
+    });
   }
   if (goToGateway(data)) return { result: 'left' };
+  logPay(rideId, 'app:no-gateway');
   throw new Error('Could not open the payment page');
+}
+
+/** One-tap payment with the rider's saved card. Resolves true when PayFast took the money. */
+export async function paySavedCard(rideId: string): Promise<boolean> {
+  logPay(rideId, 'app:saved-tapped');
+  const r = await callFn<{ paid?: boolean; pending?: boolean; test_paid?: boolean }>('payfast', { action: 'charge_saved', ride_id: rideId });
+  return !!(r.paid || r.test_paid);
+}
+
+/** Forget the rider's saved card. */
+export async function removeSavedCard(id: string) {
+  const { error } = await supabase().rpc('remove_card', { p_id: id });
+  if (error) throw error;
 }
 
 /** Ask the gateway whether the trip is paid yet. */

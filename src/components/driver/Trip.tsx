@@ -107,6 +107,7 @@ export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onC
         {disc > 0 && <div className="kv"><span>Rider discount ({discLabel(ride)})</span><b>−{money(disc)} · paid by Umdriveni</b></div>}
       </div>
       {disc > 0 && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>You still earn on the full {money(ride.est_fare)}. The {money(disc)} discount comes off Umdriveni&apos;s share, not yours.</p>}
+      {+(ride.tip_amount ?? 0) > 0 && <div className="tip-card" style={{ marginTop: 10 }}><div className="row" style={{ gap: 10 }}><span className="tip-ic">💚</span><div className="grow"><b>Tip from {name.split(' ')[0]}: {money(+ride.tip_amount!)} cash</b><div className="tiny muted">All yours: Umdriveni takes nothing from tips. Collect it from the rider.</div></div></div></div>}
       {ride.status !== 'in_progress' && (!due
         ? <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Nothing to collect</b><div className="small">Covered by the rider&apos;s wallet{disc > 0 ? ' and discount' : ''}.</div></div></div>
         : ride.payment_method === 'card'

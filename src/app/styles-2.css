@@ -610,3 +610,86 @@ input.switch:focus-visible{outline:3px solid var(--green-soft);outline-offset:2p
 .pin-entry{margin-top:12px;padding:12px 14px;border-radius:14px;border:1.5px solid var(--line-2);background:#fff}
 .pin-input{margin-top:8px;font-size:28px;font-weight:900;letter-spacing:.5em;text-align:center;max-width:220px}
 .chat-btn .badge{position:absolute;top:-6px;right:-6px}
+
+/* v45: card pay sheet, cash tips */
+.btn.lg{padding:16px 18px;font-size:17px}
+.pay-sheet .pay-amount{display:inline-flex;align-items:center;gap:8px;background:var(--sun,#F6C343);color:#1b1b1b;font-weight:800;border-radius:999px;padding:6px 14px;font-size:15px}
+.save-card{display:flex;gap:10px;align-items:flex-start;margin-top:12px;padding:10px 12px;border:1.5px solid var(--line);border-radius:12px;background:#fff;cursor:pointer}
+.save-card input{width:20px;height:20px;margin-top:2px;accent-color:var(--green);flex:none}
+.tip-card{margin-top:12px;padding:12px 14px;border:1.5px solid var(--line);border-radius:14px;background:#fff}
+.tip-card .tip-ic{font-size:22px;line-height:1}
+.tip-badge{display:inline-flex;align-items:center;gap:6px;background:var(--green-soft);color:var(--green-ink);border-radius:999px;padding:5px 12px;font-weight:800;font-size:13px}
+
+/* v45: /go dispatch console (super admin + operations managers, phone first) */
+.go-wrap{height:100dvh;overflow-y:auto;display:flex;align-items:center;justify-content:center;padding:20px;background:var(--bg)}
+.go-wrap .go-card{width:100%;max-width:400px}
+.go{height:100dvh;overflow-y:auto;-webkit-overflow-scrolling:touch;background:var(--bg);max-width:560px;margin:0 auto;padding-bottom:calc(40px + var(--safe-b))}
+.go-top{position:sticky;top:0;z-index:20;background:var(--bg);padding:12px 14px 8px;border-bottom:1px solid var(--line)}
+.go-icon{width:40px;height:40px;border-radius:12px;border:1.5px solid var(--line);background:#fff;display:inline-flex;align-items:center;justify-content:center;color:var(--ink);flex:none;cursor:pointer}
+.go-icon.wa{color:#128C4A}
+.go-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:10px}
+.go-stats div{background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 4px;text-align:center}
+.go-stats b{display:block;font-size:20px;line-height:1.1}
+.go-stats span{font-size:11px;font-weight:700;color:var(--muted)}
+.go-stats .hot{background:var(--sun);border-color:var(--sun)}
+.go-stats .hot span{color:#3a3000}
+.go-areas{margin-top:8px;overflow-x:auto}
+.go-alerts{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;margin-top:8px;padding:10px;border-radius:12px;border:1.5px dashed var(--green);background:var(--green-soft);color:var(--green-ink);font-weight:800;font-size:13px;cursor:pointer}
+.go-alerts.hot{border-style:solid;border-color:#B3261E;background:#FDECEA;color:#8C1D18;animation:gopulse 1.2s infinite}
+@keyframes gopulse{50%{opacity:.6}}
+.go-tabs{display:flex;gap:6px;padding:10px 14px 0}
+.go-tabs button{flex:1;padding:10px 4px;border-radius:12px;border:1.5px solid var(--line);background:#fff;font-weight:800;font-size:14px;cursor:pointer;position:relative}
+.go-tabs button.on{background:var(--green);border-color:var(--green);color:#fff}
+.go-tabs i{font-style:normal;display:inline-block;min-width:20px;margin-left:6px;padding:1px 6px;border-radius:999px;background:#B3261E;color:#fff;font-size:12px}
+.go-list{padding:10px 14px;display:flex;flex-direction:column;gap:10px}
+.go-card{background:#fff;border:1px solid var(--line);border-radius:16px;padding:14px;box-shadow:0 1px 2px rgba(0,0,0,.03)}
+.go-card.ride.new{border:2px solid var(--sun);box-shadow:0 0 0 4px rgba(246,195,67,.25)}
+.go-card.driver.off{opacity:.65}
+.go-fare{font-size:22px}
+.go-route{display:flex;flex-direction:column;gap:4px;margin:8px 0 4px;font-weight:700;font-size:14px}
+.go-route span{display:flex;gap:8px;align-items:flex-start}
+.go-route .dot{width:9px;height:9px;border-radius:50%;background:var(--ink);margin-top:5px;flex:none}
+.go-route .dot.g{background:#fff;border:2.5px solid var(--green);width:10px;height:10px}
+.go-offer{margin-top:8px;padding:7px 10px;border-radius:10px;background:var(--green-soft);color:var(--green-ink);font-size:13px}
+.go-av{width:42px;height:42px;border-radius:50%;background:var(--green-soft);color:var(--green-ink);font-weight:800;display:inline-flex;align-items:center;justify-content:center;object-fit:cover;flex:none}
+.go-tag{display:inline-block;padding:1px 8px;border-radius:999px;background:#eee;font-weight:800;font-size:11px;margin-top:3px}
+.go-tag.free{background:var(--green-soft);color:var(--green-ink)}
+.go-tag.busy{background:#E7EEF9;color:#1E4FA0}
+.go-empty{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center;padding:40px 20px;color:var(--muted)}
+.go-empty b{color:var(--ink)}
+.go-test{display:flex;gap:8px;align-items:center;justify-content:center;font-size:12px;color:var(--muted);margin-top:8px}
+.go-pick{max-height:85dvh;display:flex;flex-direction:column}
+.go-pick-list{overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+.go-pick-row{display:flex;align-items:center;gap:10px;text-align:left;padding:11px 12px;border-radius:12px;border:1.5px solid var(--line);background:#fff;cursor:pointer;font:inherit}
+.go-pick-row:not([disabled]):active{background:var(--green-soft)}
+.go-pick-row.dim{opacity:.55}
+.go-km{font-weight:800;font-size:13px;white-space:nowrap}
+:root{--sun:#F6C343}
+
+/* v45.1 opening screen */
+#boot{position:fixed;inset:0;z-index:9999;background:radial-gradient(120% 80% at 50% 35%,#2B7357 0%,#1F5A43 55%,#163F30 100%);display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;overflow:hidden;transition:opacity .5s ease,transform .5s ease}
+#boot.out{opacity:0;transform:scale(1.04);pointer-events:none}
+.boot-stage{display:flex;flex-direction:column;align-items:center;margin-top:-60px}
+.boot-pin{position:relative;width:96px;height:96px;animation:bootDrop .8s cubic-bezier(.3,1.5,.5,1) both}
+.boot-pin svg{position:relative;z-index:1;filter:drop-shadow(0 10px 14px rgba(0,0,0,.25));animation:bootFloat 2.4s ease-in-out .8s infinite}
+.boot-ring{position:absolute;left:50%;bottom:2px;width:46px;height:14px;margin-left:-23px;border-radius:50%;border:2px solid rgba(255,255,255,.55);animation:bootPulse 1.8s ease-out .7s infinite;opacity:0}
+.boot-ring.r2{animation-delay:1.6s}
+.boot-word{margin-top:22px;font-family:Manrope,system-ui,sans-serif;font-weight:800;font-size:32px;letter-spacing:-.5px;animation:bootUp .7s ease .35s both}
+.boot-tag{margin-top:6px;font-size:13px;font-weight:600;letter-spacing:.4px;color:rgba(255,255,255,.7);animation:bootUp .7s ease .55s both}
+.boot-road{position:absolute;left:0;right:0;bottom:16%;height:40px}
+.boot-lane{position:absolute;left:0;right:0;bottom:0;height:4px;background:repeating-linear-gradient(90deg,rgba(255,255,255,.55) 0 26px,transparent 26px 52px);background-size:52px 4px;animation:bootLane .45s linear infinite}
+.boot-lane::before{content:"";position:absolute;left:0;right:0;top:-14px;height:1px;background:rgba(255,255,255,.12)}
+.boot-car{position:absolute;bottom:6px;left:-70px;animation:bootDrive 2.6s cubic-bezier(.45,.05,.4,1) .2s infinite}
+.boot-car svg{display:block;animation:bootBob .3s ease-in-out infinite alternate}
+.boot-dots{position:absolute;bottom:calc(16% - 44px);display:flex;gap:7px}
+.boot-dots i{width:7px;height:7px;border-radius:50%;background:#F6C343;animation:bootDot 1s ease-in-out infinite}
+.boot-dots i:nth-child(2){animation-delay:.15s}.boot-dots i:nth-child(3){animation-delay:.3s}
+@keyframes bootDrop{0%{transform:translateY(-120px) scale(.6);opacity:0}100%{transform:none;opacity:1}}
+@keyframes bootFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes bootPulse{0%{transform:scale(.6);opacity:.9}100%{transform:scale(2.6);opacity:0}}
+@keyframes bootUp{0%{transform:translateY(14px);opacity:0}100%{transform:none;opacity:1}}
+@keyframes bootLane{to{background-position:-52px 0}}
+@keyframes bootDrive{0%{left:-70px}45%,55%{left:calc(50% - 29px)}100%{left:calc(100% + 20px)}}
+@keyframes bootBob{to{transform:translateY(-1.5px)}}
+@keyframes bootDot{0%,100%{transform:translateY(0);opacity:.5}50%{transform:translateY(-6px);opacity:1}}
+@media (prefers-reduced-motion:reduce){#boot *{animation:none!important}.boot-car{left:calc(50% - 29px)}}

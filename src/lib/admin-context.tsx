@@ -61,6 +61,7 @@ export function AdminProvider({ children }: { children: ReactNode }) {
       setProfile(p ?? null);
       setRegions(regs ?? []);
       setSettings(st ?? null);
+      if (p?.role === 'ops') { location.replace('/go'); return; } // operations managers work from the mobile console
       setStatus(p && p.is_active && (p.role === 'admin' || p.role === 'partner') ? 'ready' : 'not-allowed');
     })();
     return () => { live = false; };

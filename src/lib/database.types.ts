@@ -2,7 +2,7 @@
 // Generated from the live schema, trimmed to the tables the Next.js screens use so far.
 // Regenerate with: npx supabase gen types typescript --project-id rmvyjmpkkubjynefvutz
 
-export type Role = 'rider' | 'driver' | 'admin' | 'partner';
+export type Role = 'rider' | 'driver' | 'admin' | 'partner' | 'ops';
 export type RideStatus = 'requested' | 'accepted' | 'arrived' | 'in_progress' | 'completed' | 'cancelled';
 
 export interface Profile {
@@ -83,6 +83,9 @@ export interface Settings {
 
 export interface Ride {
   women_only?: boolean;
+  /** cash tip for the driver, outside the fare */
+  tip_amount?: number | null;
+  tip_at?: string | null;
   id: string;
   rider_id: string | null;
   driver_id: string | null;

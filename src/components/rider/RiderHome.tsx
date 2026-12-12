@@ -9,7 +9,7 @@ import { money, money2 } from '@/lib/money';
 import type { Promo, Region, Ride, Settings } from '@/lib/database.types';
 import { cleanCode, discountFor, type Quote, type Rewards, type Spot } from '@/lib/rider';
 import { addRecent, allPlaces, frequentSpots, GPS_HELP, locateMe, placeLabel, priceTrip, route } from '@/lib/places';
-import { cardGateway, verifyPayment } from '@/lib/pay';
+import { cardGateway, removeSavedCard, verifyPayment, type CardGateway } from '@/lib/pay';
 import { LeafletMap, carIcon, pinIcon, type LeafletNS } from '@/components/LeafletMap';
 import { useToast } from '@/components/Toast';
 import { ChatSheet, useTripChat } from '@/components/driver/Support';
@@ -59,7 +59,8 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const [promo, setPromo] = useState<{ code: string; percent: number } | null>(null);
   const [promoOpen, setPromoOpen] = useState(false), [promoText, setPromoText] = useState(''), [promoMsg, setPromoMsg] = useState('');
   const promoTried = useRef(false);
-  const [cards, setCards] = useState<{ fn: 'payfast' | 'yoco'; on: boolean }>({ fn: 'payfast', on: false });
+  const [cards, setCards] = useState<CardGateway>({ fn: 'payfast', on: false });
+  const loadCards = useCallback(() => { cardGateway().then(setCards).catch(() => {}); }, []);
   // ---------- the ride
   const [ride, setRide] = useState<Ride | null>(null);
   const [party, setParty] = useState<Party | null>(null);
@@ -427,7 +428,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const ready = !!(pickup && dropoff);
   let body;
   if (ride) {
-    body = <RideView ride={ride} party={party} profile={profile} pinOn={!!settings.pickup_pin} onProfile={(x) => setProfile((p) => ({ ...p, ...x }))} payFn={cards.fn} unread={chat.unread} changes={changes}
+    body = <RideView ride={ride} party={party} profile={profile} pinOn={!!settings.pickup_pin} onProfile={(x) => setProfile((p) => ({ ...p, ...x }))} cards={cards} onCards={loadCards} unread={chat.unread} changes={changes}
       onRide={setRide} onChat={() => { chat.clear(); setChatFor({ ride, name: party?.driver_name }); }} onHelp={() => setHelp({ ride })} onDone={resetBooking} onChanges={() => { loadChanges(); loadWallet(); }} />;
     if (ride.status === 'requested' && !notif) body = <>{body}<div className="notify-card" style={{ marginTop: 12 }}><span className="ic"><Icon name="bell" /></span><div className="grow"><b>Turn on notifications</b><div className="small">We&apos;ll tell you the moment a driver accepts, even if you leave the app.</div></div><button className="btn sm" onClick={() => enableNotifications().then(() => setNotif(notificationsOn()))}>Allow</button></div></>;
   } else if (mapPick) {
@@ -487,9 +488,10 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
         )}
         <div style={{ marginTop: 14 }}><div className="small" style={{ fontWeight: 800 }}>Payment method</div>
           <div className="paychips">
-            <button className={pay === 'card' ? 'on' : ''} disabled={!cards.on} onClick={() => setPay('card')}>Card<small>{cards.on ? 'pay in app' : 'coming soon'}</small></button>
+            <button className={pay === 'card' ? 'on' : ''} disabled={!cards.on} onClick={() => setPay('card')}>Card<small>{!cards.on ? 'not available' : cards.card ? 'saved card · 1 tap' : 'pay in app'}</small></button>
             <button className={pay === 'cash' ? 'on' : ''} onClick={() => setPay('cash')}>Cash<small>pay driver</small></button>
           </div>
+          {pay === 'card' && cards.card && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>Saved card: {cards.card.label}. <button className="link tiny" onClick={async () => { if (!confirm('Remove your saved card?')) return; try { await removeSavedCard(cards.card!.id); loadCards(); toast('Saved card removed'); } catch (e) { toast(errorText(e), true); } }}>Remove</button></p>}
           {wallet.balance > 0 && <label className="wallet-use"><input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} /><span className="grow"><b>Use my Umdriveni wallet</b><span className="tiny muted">{money2(wallet.balance)} available</span></span><b>−{money2(walletUse || Math.min(wallet.balance, quote.fare))}</b></label>}
           {promo ? <div className="wallet-use on"><span className="ic-gift"><Icon name="gift" /></span><span className="grow"><b>Promo {promo.code}</b><span className="tiny muted">{promo.percent}% off this trip{rewardsLeft ? ' · your invite rewards stay for another trip' : ''}</span></span><b>−{money(disc)}</b><button className="link small" style={{ marginLeft: 8 }} onClick={() => { setPromo(null); forget(PROMO_KEY); }}>Remove</button></div>
             : rewardsLeft > 0 && <label className="wallet-use"><input type="checkbox" checked={useReward} onChange={(e) => setUseReward(e.target.checked)} /><span className="grow"><b>Use an invite reward · {+(rewards?.pct ?? 10)}% off</b><span className="tiny muted">{rewardsLeft} discounted trip{rewardsLeft === 1 ? '' : 's'} from friends who joined</span></span><b>−{money(discountFor(quote.fare, +(rewards?.pct ?? 10)))}</b></label>}
@@ -498,7 +500,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
             {promoMsg ? <p className="tiny" style={{ color: '#B3261E', margin: '6px 2px 0' }}>{promoMsg}</p> : <p className="tiny muted" style={{ margin: '6px 2px 0' }}>One discount per trip{rewardsLeft && useReward ? '. A promo code replaces your invite reward on this trip' : ''}.</p>}
           </> : <button className="link small" style={{ marginTop: 8 }} onClick={() => { setPromoOpen(true); setPromoMsg(''); setPromoText(stored(PROMO_KEY)); }}>Have a promo code?</button>)}
           <p className="tiny muted" style={{ margin: '8px 2px 0' }}>{walletUse && !due ? `Paid in full from your wallet (${money2(walletUse)}).`
-            : `${walletUse ? `${money2(walletUse)} from your wallet, then ` : ''}${pay === 'card' && cards.on ? `${money(due)} by card on ${cards.fn === 'yoco' ? 'Yoco' : 'PayFast'}'s secure page once your driver accepts, before the trip starts.` : `${money(due)} cash to your driver at pickup, before the trip starts. No change? It goes to your Umdriveni wallet.`}`}</p>
+            : `${walletUse ? `${money2(walletUse)} from your wallet, then ` : ''}${pay === 'card' && cards.on ? (cards.card ? `${money(due)} with your saved card, in one tap once your driver accepts.` : `${money(due)} by card in PayFast's secure window once your driver accepts. You can save your card for next time.`) : `${money(due)} cash to your driver at pickup, before the trip starts. No change? It goes to your Umdriveni wallet.`}`}</p>
         </div>
         <div style={{ marginTop: 16 }}><SlideToAccept key={`${quote.fare}-${disc}`} text={`Slide to accept ${money(quote.fare - disc)}`} onDone={requestRide} /></div>
         <p className="tiny muted" style={{ margin: '8px 2px 0', textAlign: 'center' }}>By sliding you accept this price. A driver then makes their way to you.</p>

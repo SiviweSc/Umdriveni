@@ -1,3 +1,4 @@
+// v12: operations managers get office alerts (their links forward to /go); card riders get "pay now" when a driver accepts or arrives.
 // Umdriveni "notify" function: called by the database when a ride is requested, offered to a driver, opened to all,
 // or changes status. Sends phone notifications (web push) and, for trip offers, a WhatsApp message to the driver,
 // plus an SMS when no app alert reached the driver's phone.
@@ -86,7 +87,8 @@ Deno.serve(async (req) => {
     }));
     return n;
   };
-  const admins = async () => ((await sb.from("profiles").select("id").eq("role", "admin").eq("is_active", true)).data ?? []).map((a) => a.id);
+  // the office: the super admin and operations managers both get ride-request alerts
+  const admins = async () => ((await sb.from("profiles").select("id").in("role", ["admin", "ops"]).eq("is_active", true)).data ?? []).map((a) => a.id);
 
   // a friend signed up with someone's invite code: tell the person who invited them
   if (body.event === "referral") {
@@ -229,8 +231,14 @@ Deno.serve(async (req) => {
       ]);
       car = [d?.full_name, v ? `${v.color} ${v.make} ${v.model}`.trim() : "", v?.plate].filter(Boolean).join(" · ");
     }
-    if (body.event === "accepted") msg = { ...msg, title: "Your ride is ready — driver on the way", body: car || route };
-    if (body.event === "arrived") msg = { ...msg, title: "Your driver has arrived", body: car ? `Look for ${car}` : "Your driver is outside" };
+    const cardDue = ride.payment_method === "card" && ride.pay_status !== "paid"
+      ? Math.round((Number(ride.est_fare) - Number(ride.discount_amount || 0) - Number(ride.wallet_applied || 0)) * 100) / 100 : 0;
+    if (body.event === "accepted") msg = cardDue >= 5
+      ? { ...msg, title: `Driver on the way — pay ${money(cardDue)} now`, body: `Tap to pay by card so your driver can start the trip. ${car}`.trim() }
+      : { ...msg, title: "Your ride is ready — driver on the way", body: car || route };
+    if (body.event === "arrived") msg = cardDue >= 5
+      ? { ...msg, title: `Your driver is outside — pay ${money(cardDue)}`, body: "Tap to pay by card. Your driver can't start until it's paid, or switch to cash." }
+      : { ...msg, title: "Your driver has arrived", body: car ? `Look for ${car}` : "Your driver is outside" };
     if (body.event === "completed") msg = { ...msg, title: "Trip complete", body: "Thanks for riding with Umdriveni. Tap to rate your driver." };
   } else if (body.event === "cancelled") {
     if (ride.cancelled_by === "rider" && ride.driver_id) { userIds = [ride.driver_id]; msg.url = "/driver"; }

@@ -55,6 +55,7 @@ export function DriverApp() {
       if (!live) return;
       if (!p) return setState({ k: 'blocked', text: 'We could not load your profile. Check your connection and try again.' });
       if (p.role === 'admin' || p.role === 'partner') { location.replace('/admin'); return; }
+      if (p.role === 'ops') { location.replace('/go'); return; }
       if (p.role !== 'driver') { location.replace('/'); return; }
       if (!p.is_active) return setState({ k: 'blocked', text: 'Your driver account is suspended. Contact the Umdriveni office on WhatsApp 064 530 9892.' });
       setState({ k: 'ready', profile: p, regions: regs ?? [], contractRequired: !!st?.contract_required });

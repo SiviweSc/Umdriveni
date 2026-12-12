@@ -47,6 +47,7 @@ export function Home() {
     if (!p) return setView({ k: 'message', title: 'We could not load your account', text: 'Check your connection and try again, or sign out and back in.' });
     if (!p.is_active && p.role !== 'driver') return setView({ k: 'message', title: 'Account suspended', text: 'Your Umdriveni account has been suspended. Contact the Umdriveni office on WhatsApp 064 530 9892.' });
     if (p.role === 'driver') return location.replace(`/driver${forwardParams(pp, ['case', 'statement'])}`);
+    if (p.role === 'ops') return location.replace('/go');
     if (p.role === 'admin' || p.role === 'partner') {
       if (pp.get('view') === 'rider' || pp.get('next') === 'ride') return location.replace('/ride');
       if ((pp.get('pay') ?? '').startsWith('test-')) return location.replace(`/admin/settings${forwardParams(pp, ['pay'])}`);
