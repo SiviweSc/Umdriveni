@@ -467,3 +467,10 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 ## v45.3 — Friendly daily minimum + today's money on /go
 - The 2-trips-a-day minimum is now a **friendly request**: drivers who did fewer get a kind thank-you note at 23:45 asking for at least 2 trips a day. No warnings, nothing happens to their account. (Missed-requests and app-closed auto-offline rules unchanged.)
 - **/go "Today R" tab (super admin only)**: what Umdriveni made today (same sum as Admin → Finance: commission − partner share − discounts), fares, drivers' earnings, card vs cash, cash tips, and each driver's trips, fares, earnings and Umdriveni's share. Follows the area filter. Operations managers don't see it.
+
+## v45.4 — Card payments on PayFast's own page
+- PayFast's in-app (Onsite) window hung on iPhones (log: checkout:onsite, then nothing from the phone), so riders now always pay on **PayFast's own secure page** (`checkout` with `onsite: false`) and come back to `/?pay=success&ride=…`, which confirms the payment and shows the trip. Admins booking as riders also come back to the trip.
+- `payfast` v8: "Save my card" is only offered while PayFast accepts tokenization (any `checkout:save-refused` in the last 6 h hides it); on the redirect path the server probes first so PayFast's page never errors.
+
+## v45.5 — Apps update themselves
+- `/api/version` (no-store) returns the live `package.json` version; every build carries its own (`NEXT_PUBLIC_APP_VERSION`). `AutoUpdate` (in the root layout) checks on open, whenever the app comes back to the screen, and every 3 minutes; when a newer version is live it refreshes the service worker and reloads (not while typing, at most once per 2 minutes so it can't loop). **Always bump `version` in package.json when you release.**

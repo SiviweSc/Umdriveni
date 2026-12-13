@@ -106,9 +106,9 @@ function PaySheet({ due, arrived, cards, busy, onSaved, onCard, onCash, onClose,
           <p className="tiny muted" style={{ textAlign: 'center', margin: '6px 0 0' }}>{cards.card!.label} · PayFast</p>
           <button className="link small" style={{ display: 'block', margin: '10px auto 0' }} disabled={busy} onClick={() => setOther(true)}>Use a different card</button>
         </> : <>
-          <button className="btn sun block lg" disabled={busy} onClick={() => onCard(save && !!cards.canSave)}>{busy ? 'Opening secure payment…' : `Pay ${money(due)} by card`}</button>
+          <button className="btn sun block lg" disabled={busy} onClick={() => onCard(save && !!cards.canSave)}>{busy ? 'Going to PayFast…' : `Pay ${money(due)} by card`}</button>
           {cards.canSave && <label className="save-card"><input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /><span><b>Save my card for next time</b><span className="tiny muted" style={{ display: 'block' }}>Next trip you pay in one tap. PayFast keeps your card, Umdriveni never sees the number.</span></span></label>}
-          <p className="tiny muted" style={{ margin: '8px 0 0' }}>PayFast&apos;s secure window opens. Visa, Mastercard and most South African bank cards work.</p>
+          <p className="tiny muted" style={{ margin: '8px 0 0' }}>You go to PayFast&apos;s secure payment page, then come straight back to your trip. Visa, Mastercard and most South African bank cards work.</p>
         </>}
         <div className="row" style={{ gap: 8, marginTop: 14 }}>
           <button className="btn ghost grow" disabled={busy} onClick={onCash}>Pay cash instead</button>

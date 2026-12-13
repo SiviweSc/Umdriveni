@@ -51,7 +51,9 @@ type Checkout = { onsite?: boolean; uuid?: string; engine?: string; amount?: num
 export async function payByCard(rideId: string, fn: 'payfast' | 'yoco', opts: { save?: boolean; onOpen?: () => void } = {}): Promise<{ result: 'paid' | 'cancelled' | 'left'; amount?: number }> {
   logPay(rideId, 'app:pay-tapped', `${fn}${opts.save ? ' save' : ''} · ${navigator.userAgent.slice(0, 120)}`);
   let data: Checkout & { paid?: boolean };
-  try { data = await callFn<Checkout & { paid?: boolean }>(fn, { action: 'checkout', ride_id: rideId, onsite: true, save: !!opts.save }); }
+  // PayFast's in-app window hangs on some phones (iPhone Safari, Dec 2026), so every rider pays on PayFast's own secure page
+  // and comes straight back to the trip (?pay=success&ride=…). The in-app window code below stays for if it's switched back on.
+  try { data = await callFn<Checkout & { paid?: boolean }>(fn, { action: 'checkout', ride_id: rideId, onsite: false, save: !!opts.save }); }
   catch (e) { logPay(rideId, 'app:checkout-error', e instanceof Error ? e.message : String(e)); throw e; }
   if (data.test_paid || data.paid) return { result: 'paid', amount: data.amount }; // QA test account (simulated), or already paid
   if (data.onsite && data.uuid && data.engine) {
@@ -92,6 +94,7 @@ export async function payByCard(rideId: string, fn: 'payfast' | 'yoco', opts: { 
       }
     });
   }
+  logPay(rideId, 'app:redirect');
   if (goToGateway(data)) return { result: 'left' };
   logPay(rideId, 'app:no-gateway');
   throw new Error('Could not open the payment page');

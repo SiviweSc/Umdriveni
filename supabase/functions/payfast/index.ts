@@ -9,6 +9,7 @@
 // Secrets: PAYFAST_MERCHANT_ID, PAYFAST_MERCHANT_KEY, PAYFAST_PASSPHRASE (required for saved cards), PAYFAST_MODE=sandbox to test.
 // v6: the buyer email comes from Supabase Auth (profiles.email is masked for riders and drivers since v40).
 // v7: saved cards (PayFast tokenization + ad hoc charges), card attempts logged in pay_attempts.
+// v8: the app pays on PayFast's own page (the in-app window hung on iPhones); saving is offered only while PayFast accepts it.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { apiHeaders, FIELD_ORDER, pfConfig, signCheckout } from "./pf.ts";
@@ -25,6 +26,12 @@ const out = (b: unknown, status = 200) => new Response(JSON.stringify(b), { stat
 const log = (ride_id: string | null, user_id: string, step: string, detail?: string) =>
   sb.from("pay_attempts").insert({ ride_id, user_id, step, detail: detail ? String(detail).slice(0, 500) : null }).then(() => {}, () => {});
 
+/** PayFast refused to save a card in the last 6 hours: tokenization isn't switched on in the PayFast account yet. */
+async function saveRefused(): Promise<boolean> {
+  const since = new Date(Date.now() - 6 * 3600e3).toISOString();
+  const { data } = await sb.from("pay_attempts").select("step").in("step", ["checkout:save-refused", "checkout:save-ok"]).gte("at", since).order("at", { ascending: false }).limit(1);
+  return data?.[0]?.step === "checkout:save-refused";
+}
 function appOrigin(req: Request) {
   const o = req.headers.get("origin") || "";
   return /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(o) || /^https:\/\/(www\.)?umdriveni\.app$/.test(o) || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(o) ? o : APP;
@@ -87,7 +94,7 @@ Deno.serve(async (req) => {
     // QA test accounts always get Card: their payments are simulated, no money moves
     const connected = !!me?.is_test || (prov === "payfast" && c.configured && (!c.sandbox || isAdmin));
     return out({ test: !!me?.is_test, provider: me?.is_test ? "payfast" : prov, active: prov === "payfast", connected, configured: c.configured, sandbox: c.sandbox,
-      passphrase: !!c.passphrase, canSave: !!c.passphrase, card: card ? { id: card.id, label: card.label || "Saved card", added: card.created_at } : null,
+      passphrase: !!c.passphrase, canSave: !!c.passphrase && !(await saveRefused()), card: card ? { id: card.id, label: card.label || "Saved card", added: card.created_at } : null,
       merchant: isAdmin ? c.id : undefined, lastTest: isAdmin ? t : undefined });
   }
 
@@ -170,7 +177,7 @@ Deno.serve(async (req) => {
   const origin = appOrigin(req);
   const back = (r: string) => `${origin}/?pay=${r}&ride=${ride.id}`;
   const [first, ...rest] = String(me?.full_name || "").trim().split(/\s+/);
-  const save = !!b.save && !!c.passphrase;
+  const save = !!b.save && !!c.passphrase && !(await saveRefused());
   const base: Base = {
     mpid: ride.id, amount: due, item: `Umdriveni trip ${String(ride.id).slice(0, 8).toUpperCase()}`,
     desc: `${ride.pickup_address} to ${ride.dropoff_address}`, returnUrl: back("success"), cancelUrl: back("cancelled"),
@@ -183,6 +190,12 @@ Deno.serve(async (req) => {
     if (!r.uuid && save) { await log(ride.id, uid, "checkout:save-refused", r.err); base.save = false; r = await onsiteId((await buildCheckout(base, true)).fields); }
     if (r.uuid) { await log(ride.id, uid, "checkout:onsite", base.save ? "saving card" : undefined); return out({ onsite: true, uuid: r.uuid, engine: ENGINE, amount: due, saving: base.save, fallback: await buildCheckout(base) }); }
     await log(ride.id, uid, "checkout:onsite-failed", r.err);
+  }
+  // PayFast's own page: check first that PayFast accepts saving cards, or its page would show an error
+  if (base.save && !c.sandbox) {
+    const probe = await onsiteId((await buildCheckout(base, true)).fields);
+    if (!probe.uuid) { await log(ride.id, uid, "checkout:save-refused", probe.err); base.save = false; }
+    else await log(ride.id, uid, "checkout:save-ok");
   }
   await log(ride.id, uid, "checkout:redirect", base.save ? "saving card" : undefined);
   return out({ ...(await buildCheckout(base)), amount: due, saving: base.save });

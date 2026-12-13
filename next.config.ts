@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+import pkg from './package.json';
 
 // Umdriveni is fully Next.js since v38: / (welcome, sign in, shared trips), /ride, /driver, /admin, /apply, /partner.
 // public/ only holds static files (icons, images, the service worker, the legal pages).
@@ -35,6 +36,8 @@ const securityHeaders = [
 
 const config: NextConfig = {
   reactStrictMode: true,
+  // the version this build was made from: the app compares it with /api/version to update itself
+  env: { NEXT_PUBLIC_APP_VERSION: pkg.version },
   // short public addresses for the legal pages (Google Play links to https://www.umdriveni.app/privacy)
   async rewrites() {
     return [
@@ -49,6 +52,7 @@ const config: NextConfig = {
     return [
       { source: '/:path*', headers: securityHeaders },
       { source: '/:file*.(html|js|css|json)', headers: [{ key: 'Cache-Control', value: 'public, max-age=0, must-revalidate' }] },
+      { source: '/api/version', headers: [{ key: 'Cache-Control', value: 'no-store' }] },
       { source: '/sw.js', headers: [{ key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' }, { key: 'Service-Worker-Allowed', value: '/' }] },
       { source: '/(icons|images)/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=604800' }] },
       { source: '/.well-known/assetlinks.json', headers: [{ key: 'Content-Type', value: 'application/json' }, { key: 'Cache-Control', value: 'public, max-age=300' }] },

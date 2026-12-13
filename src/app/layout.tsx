@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next';
 import type { ReactNode } from 'react';
 import './styles-1.css';
 import './styles-2.css';
+import { AutoUpdate } from '@/components/AutoUpdate';
 
 // Opening screen: hides once the page has loaded (at least ~1.3 s so the animation reads, at most 7 s)
 const BOOT_JS = `(function(){var b=document.getElementById('boot');if(!b)return;var t0=Date.now(),done=false;function hide(){if(done)return;done=true;b.classList.add('out');setTimeout(function(){b.style.display='none'},520)}function go(){setTimeout(hide,Math.max(0,1300-(Date.now()-t0)))}if(document.readyState==='complete')go();else window.addEventListener('load',go);setTimeout(hide,7000)})();`;
@@ -42,6 +43,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         </div>
         <script dangerouslySetInnerHTML={{ __html: BOOT_JS }} />
         <div id="app">{children}</div>
+        <AutoUpdate />
       </body>
     </html>
   );
