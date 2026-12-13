@@ -17,6 +17,12 @@ export function supabase(): SupabaseClient {
 export function errorText(e: unknown): string {
   if (!e) return 'Something went wrong';
   if (typeof e === 'string') return e;
-  if (typeof e === 'object' && 'message' in e && typeof (e as { message: unknown }).message === 'string') return (e as { message: string }).message;
+  if (typeof e === 'object' && 'message' in e && typeof (e as { message: unknown }).message === 'string') {
+    const m = (e as { message: string }).message;
+    // the phone couldn't reach the server at all (no data, weak signal, social-only bundle, data saver)
+    if (/failed to send a request|failed to fetch|networkerror|load failed|network request failed/i.test(m))
+      return "Can't connect to Umdriveni. Check that you have mobile data or Wi-Fi (WhatsApp/TikTok-only bundles don't work), then try again.";
+    return m;
+  }
   return 'Something went wrong';
 }

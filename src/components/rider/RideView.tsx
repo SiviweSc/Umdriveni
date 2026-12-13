@@ -174,7 +174,7 @@ export function RideView({ ride, party, profile, cards, onCards, unread, changes
   const pay = async (save = false) => {
     setPayBusy(true);
     try {
-      const res = await payByCard(r.id, payFn, { save });
+      const res = await payByCard(r.id, payFn, { save, onOpen: () => setPayOpen(false) });
       if (res.result !== 'cancelled') setPayOpen(false);
       if (res.result === 'paid' && save) setTimeout(onCards, 8000); // PayFast sends the saved card a few seconds after paying
       if (res.result === 'cancelled') toast('Payment cancelled. You can try again or switch to cash.', true);

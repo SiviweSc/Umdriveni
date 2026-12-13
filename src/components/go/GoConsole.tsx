@@ -18,6 +18,8 @@ import type { DriverStatus, Profile, Ride, Vehicle } from '@/lib/database.types'
 import { Icon } from '@/components/Icon';
 import { Mark } from '@/components/Mark';
 import { useToast } from '@/components/Toast';
+import { saDate } from '@/lib/statements';
+import { pnl, type FinanceSummary } from '@/lib/finance';
 
 const EXPIRE_MIN = 12; // requests nobody accepts are cancelled after 12 minutes
 type Person = Pick<Profile, 'id' | 'full_name' | 'phone' | 'region' | 'is_test'> & { gender?: string | null; avatar_url?: string | null };
@@ -25,8 +27,10 @@ interface Offer { id: string; ride_id: string; driver_id: string; status: string
 interface Data {
   waiting: Ride[]; trips: Ride[]; drivers: Person[]; riders: Map<string, Person>; cars: Map<string, Vehicle>;
   status: Map<string, DriverStatus>; busy: Map<string, Ride>; offers: Map<string, Offer>; regions: { id: string; name: string }[];
+  rules: Map<string, DayRules>; minTrips: number;
 }
-type Tab = 'requests' | 'trips' | 'drivers';
+type DayRules = { driver_id: string; trips_today: number; offers_today: number; missed_today: number; offline_events_today: number; warnings_7d: number };
+type Tab = 'requests' | 'trips' | 'drivers' | 'money';
 const STAGE: Record<string, string> = { accepted: 'Driver on the way', arrived: 'Driver at pickup', in_progress: 'On the trip' };
 const tel = (p?: string | null) => `tel:${String(p || '').replace(/[^\d+]/g, '')}`;
 
@@ -116,7 +120,7 @@ function Console({ me }: { me: Profile }) {
   const ringing = useRef(false);
 
   const load = useCallback(async () => {
-    const [rq, tr, drv, cars, st, off, regs] = await Promise.all([
+    const [rq, tr, drv, cars, st, off, regs, rl, set] = await Promise.all([
       sb.from('rides').select('*').eq('status', 'requested').order('requested_at').returns<Ride[]>(),
       sb.from('rides').select('*').in('status', ['accepted', 'arrived', 'in_progress']).order('accepted_at', { ascending: false }).returns<Ride[]>(),
       sb.from('profiles').select('id,full_name,phone,region,is_test,gender,avatar_url').eq('role', 'driver').eq('is_active', true).returns<Person[]>(),
@@ -124,6 +128,8 @@ function Console({ me }: { me: Profile }) {
       sb.from('driver_status').select('*').returns<DriverStatus[]>(),
       sb.from('ride_offers').select('id,ride_id,driver_id,status,expires_at').eq('status', 'pending').returns<Offer[]>(),
       sb.from('regions').select('id,name').eq('active', true).order('sort').returns<{ id: string; name: string }[]>(),
+      sb.rpc('driver_rules_today').returns<DayRules[]>(),
+      sb.from('settings').select('min_daily_trips').eq('id', 1).maybeSingle<{ min_daily_trips: number }>(),
     ]);
     const bad = [rq, tr, drv, cars, st, off].find((x) => x.error);
     if (bad?.error) { setErr(errorText(bad.error)); return; }
@@ -137,6 +143,7 @@ function Console({ me }: { me: Profile }) {
       status: new Map((st.data ?? []).map((s) => [s.driver_id, s])),
       busy: new Map(trips.filter((t) => t.driver_id).map((t) => [t.driver_id!, t])),
       offers: new Map((off.data ?? []).map((o) => [o.ride_id, o])), regions: regs.data ?? [],
+      rules: new Map(((rl.data as DayRules[] | null) ?? []).map((x) => [x.driver_id, x])), minTrips: set.data?.min_daily_trips ?? 2,
     });
   }, [sb]);
 
@@ -226,6 +233,7 @@ function Console({ me }: { me: Profile }) {
         <button className={tab === 'requests' ? 'on' : ''} onClick={() => setTab('requests')}>Requests{waiting.length ? <i>{waiting.length}</i> : null}</button>
         <button className={tab === 'trips' ? 'on' : ''} onClick={() => setTab('trips')}>On trips</button>
         <button className={tab === 'drivers' ? 'on' : ''} onClick={() => setTab('drivers')}>Drivers</button>
+        {me.role === 'admin' && <button className={tab === 'money' ? 'on' : ''} onClick={() => setTab('money')}>Today R</button>}
       </nav>
 
       <main className="go-list">
@@ -270,19 +278,27 @@ function Console({ me }: { me: Profile }) {
         }) : <Empty icon="car" title="Nobody on a trip right now" text="Trips with a driver show here until they're completed." />)}
 
         {tab === 'drivers' && (drivers.length ? [...drivers].sort((a, b) => Number(!!data.status.get(b.id)?.online) - Number(!!data.status.get(a.id)?.online) || a.full_name.localeCompare(b.full_name)).map((d) => {
-          const st = data.status.get(d.id), trip = data.busy.get(d.id), car = data.cars.get(d.id);
+          const st = data.status.get(d.id), trip = data.busy.get(d.id), car = data.cars.get(d.id), ru = data.rules.get(d.id);
           return <div key={d.id} className={`go-card driver ${st?.online ? '' : 'off'}`}>
             <div className="row" style={{ gap: 10 }}>
               {d.avatar_url ? <img className="go-av" src={d.avatar_url} alt="" /> : <span className="go-av">{initials(d.full_name)}</span>}
               <div className="grow"><b>{d.full_name}</b>
                 <div className="tiny muted">{car ? `${car.color} ${car.make} ${car.model} · ${car.plate} · ${sizeText(car)}` : 'No active car'}</div>
                 <div className="tiny">{st?.online ? (trip ? <span className="go-tag busy">Busy · {STAGE[trip.status]}</span> : <span className="go-tag free">Online · free</span>) : <span className="go-tag">Offline</span>}
-                  {st?.updated_at ? <span className="muted"> · seen {minsAgo(st.updated_at)} min ago</span> : null}</div></div>
+                  {st?.updated_at ? <span className="muted"> · seen {minsAgo(st.updated_at)} min ago</span> : null}</div>
+                {ru && <div className="go-rules tiny">
+                  <span className={ru.trips_today >= data.minTrips ? 'ok' : 'short'}>{ru.trips_today >= data.minTrips ? `${ru.trips_today} trips today ✓` : `${ru.trips_today} of ${data.minTrips} trips today`}</span>
+                  {ru.offers_today > 0 && <span className={ru.missed_today ? 'short' : ''}>missed {ru.missed_today} of {ru.offers_today} requests</span>}
+                  {ru.offline_events_today > 0 && <span className="short">set offline {ru.offline_events_today}×</span>}
+                  {ru.warnings_7d > 0 && <span className="warn">under {data.minTrips} trips on {ru.warnings_7d} day{ru.warnings_7d > 1 ? 's' : ''} this week</span>}
+                </div>}</div>
               {d.phone && <a className="go-icon" href={tel(d.phone)} aria-label={`Call ${d.full_name}`}><Icon name="phone" size={18} /></a>}
               {d.phone && <a className="go-icon wa" target="_blank" rel="noopener" href={waLink(d.phone, `Hi ${d.full_name.split(' ')[0]}, this is the Umdriveni office.`)} aria-label={`WhatsApp ${d.full_name}`}><Icon name="chat" size={18} /></a>}
             </div>
           </div>;
         }) : <Empty icon="users" title="No drivers" text="Active drivers in this area show here." />)}
+
+        {tab === 'money' && me.role === 'admin' && <TodayMoney drivers={data.drivers} stamp={data.trips.length + ':' + data.waiting.length} area={area} />}
 
         <label className="go-test"><input type="checkbox" checked={tests} onChange={(e) => setTests(e.target.checked)} /> Show test rides and test drivers</label>
       </main>
@@ -325,4 +341,62 @@ function PickDriver({ r, data, onPick, onClose }: { r: Ride; data: Data; onPick:
 
 function Empty({ icon, title, text }: { icon: string; title: string; text: string }) {
   return <div className="go-empty"><Icon name={icon} size={28} /><b>{title}</b><span className="small muted">{text}</span></div>;
+}
+
+type DoneRide = Pick<Ride, 'id' | 'driver_id' | 'region' | 'final_fare' | 'est_fare' | 'platform_fee' | 'driver_earnings' | 'partner_share' | 'discount_amount' | 'payment_method' | 'tip_amount'>;
+/** Super admin only: what Umdriveni made today, and what each driver made. Same sums as Admin → Finance. */
+function TodayMoney({ drivers, stamp, area }: { drivers: Person[]; stamp: string; area: string }) {
+  const [sum, setSum] = useState<FinanceSummary | null>(null);
+  const [rides, setRides] = useState<DoneRide[] | null>(null);
+  const [err, setErr] = useState('');
+  useEffect(() => {
+    const sb = supabase(), day = saDate();
+    const start = new Date(`${day}T00:00:00+02:00`).toISOString();
+    Promise.all([
+      sb.rpc('finance_summary', { p_from: day, p_to: day }),
+      sb.from('rides').select('id,driver_id,region,final_fare,est_fare,platform_fee,driver_earnings,partner_share,discount_amount,payment_method,tip_amount')
+        .eq('status', 'completed').eq('is_test', false).gte('completed_at', start).returns<DoneRide[]>(),
+    ]).then(([f, r]) => {
+      if (f.error || r.error) return setErr(errorText(f.error || r.error));
+      setErr(''); setSum(f.data as FinanceSummary); setRides(r.data ?? []);
+    });
+  }, [stamp]);
+  if (err) return <div className="notice err">{err}</div>;
+  if (!sum || !rides) return <p className="muted small" style={{ padding: 20 }}>Loading today&apos;s money…</p>;
+  const list = area ? rides.filter((r) => r.region === area) : rides;
+  const n = (x: unknown) => Number(x || 0);
+  const tot = list.reduce((a, r) => ({ fares: a.fares + n(r.final_fare ?? r.est_fare), fee: a.fee + n(r.platform_fee), drv: a.drv + n(r.driver_earnings), part: a.part + n(r.partner_share), disc: a.disc + n(r.discount_amount), card: a.card + (r.payment_method === 'card' ? n(r.final_fare ?? r.est_fare) : 0), tips: a.tips + n(r.tip_amount) }), { fares: 0, fee: 0, drv: 0, part: 0, disc: 0, card: 0, tips: 0 });
+  const made = area ? tot.fee - tot.part - tot.disc : pnl(sum).netRevenue;
+  const byDriver = new Map<string, { trips: number; fares: number; earned: number; ours: number; tips: number }>();
+  for (const r of list) {
+    if (!r.driver_id) continue;
+    const d = byDriver.get(r.driver_id) ?? { trips: 0, fares: 0, earned: 0, ours: 0, tips: 0 };
+    d.trips++; d.fares += n(r.final_fare ?? r.est_fare); d.earned += n(r.driver_earnings); d.ours += n(r.platform_fee) - n(r.partner_share); d.tips += n(r.tip_amount);
+    byDriver.set(r.driver_id, d);
+  }
+  const rows = [...byDriver.entries()].sort((a, b) => b[1].earned - a[1].earned);
+  const name = (id: string) => drivers.find((d) => d.id === id)?.full_name ?? 'Driver';
+  const R = (v: number) => 'R' + v.toFixed(2).replace(/\.00$/, '');
+  return <>
+    <div className="go-card go-money">
+      <div className="tiny muted">Umdriveni made today{area ? ' in this area' : ''}</div>
+      <div className="go-money-big">{R(made)}</div>
+      <div className="tiny muted">{list.length} trip{list.length === 1 ? '' : 's'} completed · {R(tot.fares)} in fares</div>
+      <div className="go-money-grid">
+        <div><span>Commission</span><b>{R(tot.fee)}</b></div>
+        <div><span>Drivers earned</span><b>{R(tot.drv)}</b></div>
+        {tot.part > 0 && <div><span>Partner share</span><b>−{R(tot.part)}</b></div>}
+        {tot.disc > 0 && <div><span>Discounts</span><b>−{R(tot.disc)}</b></div>}
+        <div><span>Paid by card</span><b>{R(tot.card)}</b></div>
+        <div><span>Paid in cash</span><b>{R(tot.fares - tot.card)}</b></div>
+        {tot.tips > 0 && <div><span>Cash tips (drivers)</span><b>{R(tot.tips)}</b></div>}
+      </div>
+    </div>
+    <h4 className="go-h">Each driver today</h4>
+    {rows.length ? rows.map(([id, d]) => <div key={id} className="go-card go-earn">
+      <div className="row between"><b>{name(id)}</b><b className="go-earn-amt">{R(d.earned)}</b></div>
+      <div className="tiny muted">{d.trips} trip{d.trips === 1 ? '' : 's'} · {R(d.fares)} fares · Umdriveni {R(d.ours)}{d.tips ? ` · tips ${R(d.tips)}` : ''}</div>
+    </div>) : <Empty icon="car" title="No trips finished yet today" text="Money shows here as trips are completed." />}
+    <p className="tiny muted" style={{ textAlign: 'center', margin: '8px 0 0' }}>Only you see this. Operations managers don&apos;t.</p>
+  </>;
 }

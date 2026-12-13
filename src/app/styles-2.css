@@ -693,3 +693,23 @@ input.switch:focus-visible{outline:3px solid var(--green-soft);outline-offset:2p
 @keyframes bootBob{to{transform:translateY(-1.5px)}}
 @keyframes bootDot{0%,100%{transform:translateY(0);opacity:.5}50%{transform:translateY(-6px);opacity:1}}
 @media (prefers-reduced-motion:reduce){#boot *{animation:none!important}.boot-car{left:calc(50% - 29px)}}
+/* PayFast's card window always sits above the app's sheets */
+iframe[src*="payfast"]{z-index:2147483646!important}
+body>div:has(>iframe[src*="payfast"]){z-index:2147483646!important}
+/* v45.2 driver rules */
+.rules-card{margin-top:12px;background:var(--card);border:1.5px solid var(--line);border-radius:16px;padding:12px 14px}
+.rules-card.ok{border-color:var(--green-soft);background:#F4F9F5}
+.rules-dots{display:flex;gap:5px}.rules-dots i{width:12px;height:12px;border-radius:50%;background:var(--line)}.rules-dots i.on{background:var(--green)}
+.rules-warn{color:#9a3412}
+.rules-off{display:flex;gap:8px;align-items:flex-start;background:#FEF3E2;color:#6b3a06;border-radius:12px;padding:10px 12px;margin-bottom:10px;font-size:13px;font-weight:600}
+.rules-list{margin:8px 0 0;padding-left:18px;color:var(--ink-2)}.rules-list li{margin-bottom:6px}
+.go-rules{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.go-rules span{background:#EEF0EC;border-radius:999px;padding:2px 8px;font-weight:700;color:var(--ink-2)}
+.go-rules .ok{background:var(--green-soft);color:var(--green-ink)}.go-rules .short{background:#FEF3E2;color:#7a4108}.go-rules .warn{background:#FDE2DE;color:#8a1f12}
+.panel .chip{border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font-size:13px;font-weight:700;cursor:pointer;font-family:inherit;color:var(--muted)}
+.panel .chip.on{background:var(--green);border-color:var(--green);color:#fff}
+.go-money-big{font-size:34px;font-weight:800;letter-spacing:-.5px;color:var(--green-ink);margin:2px 0}
+.go-money-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.go-money-grid div{background:var(--bg);border-radius:12px;padding:8px 10px;display:flex;flex-direction:column}
+.go-money-grid span{font-size:11.5px;color:var(--muted);font-weight:600}.go-money-grid b{font-size:16px}
+.go-h{margin:14px 4px 6px;font-size:14px}
+.go-earn-amt{color:var(--green-ink)}

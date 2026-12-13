@@ -26,6 +26,7 @@ export default function SettingsPage() {
       <FaresForm settings={a.settings} />
       <DispatchPanel settings={a.settings} />
       <SafetyPanel settings={a.settings} />
+      <DriverRulesPanel settings={a.settings} />
       <HelpHoursPanel settings={a.settings} />
       <Areas />
       <Partners />
@@ -350,6 +351,44 @@ function SafetyPanel({ settings }: { settings: Settings }) {
         <div><label htmlFor="bd">Block drivers from going online when they owe more than the weekly minimum for more than (days)</label>
           <input id="bd" className="input" type="number" name="days" min={0} max={60} defaultValue={settings.block_overdue_days ?? 0} style={{ maxWidth: 120 }} />
           <p className="tiny muted" style={{ margin: '4px 0 0' }}>7 = blocked from the Tuesday a week after the payment day they missed. 0 = never block. Sending proof of payment unblocks them straight away.</p></div>
+        <div><button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
+      </form>
+    </div>
+  );
+}
+
+const DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+/** Driver rules: daily minimum trips, automatic offline. */
+function DriverRulesPanel({ settings }: { settings: Settings }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [days, setDays] = useState<number[]>(settings.min_trips_days ?? [1, 2, 3, 4, 5, 6, 7]);
+  async function save(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const f = new FormData(e.currentTarget);
+    const min = Number(f.get('min')), missed = Number(f.get('missed')), idle = Number(f.get('idle'));
+    if (!(min >= 0 && min <= 30)) return toast('Minimum trips must be 0 to 30', true);
+    if (!(missed >= 0 && missed <= 10)) return toast('Missed requests must be 0 to 10', true);
+    if (!(idle >= 0 && idle <= 600)) return toast('Minutes must be 0 to 600', true);
+    setBusy(true);
+    const { error } = await supabase().from('settings').update({ min_daily_trips: min, min_trips_days: [...days].sort(), offline_after_missed: missed, offline_after_idle_min: idle }).eq('id', 1);
+    setBusy(false);
+    if (error) return toast(errorText(error), true);
+    toast('Driver rules saved');
+  }
+  return (
+    <div className="panel"><h3>Driver rules</h3>
+      <p className="small muted" style={{ margin: '-6px 0 12px' }}>Drivers see these rules and their progress on their home screen. Set a number to 0 to switch that rule off.</p>
+      <form className="stack" onSubmit={save}>
+        <div><label htmlFor="mn">Trips a day we ask each driver for</label>
+          <input id="mn" className="input" type="number" name="min" min={0} max={30} defaultValue={settings.min_daily_trips ?? 2} style={{ maxWidth: 120 }} />
+          <div className="row wrap" style={{ gap: 6, marginTop: 8 }}>{DAYS.map((d, i) => <button type="button" key={d} className={`chip ${days.includes(i + 1) ? 'on' : ''}`} onClick={() => setDays(days.includes(i + 1) ? days.filter((x) => x !== i + 1) : [...days, i + 1])}>{d}</button>)}</div>
+          <p className="tiny muted" style={{ margin: '4px 0 0' }}>A friendly request, not a rule. At 23:45 on the days chosen, a driver who did fewer gets a kind thank-you note asking for at least this many trips. No warnings, nothing happens to their account. Quiet days (fewer than 5 requests in their area) are skipped.</p></div>
+        <div><label htmlFor="ms">Set a driver offline after missing this many trip requests in a row</label>
+          <input id="ms" className="input" type="number" name="missed" min={0} max={10} defaultValue={settings.offline_after_missed ?? 2} style={{ maxWidth: 120 }} /></div>
+        <div><label htmlFor="id">Set a driver offline when their app has been closed for (minutes)</label>
+          <input id="id" className="input" type="number" name="idle" min={0} max={600} defaultValue={settings.offline_after_idle_min ?? 30} style={{ maxWidth: 120 }} />
+          <p className="tiny muted" style={{ margin: '4px 0 0' }}>A driver on a trip is never set offline. They get a notification telling them why.</p></div>
         <div><button className="btn" disabled={busy}>{busy ? 'Saving…' : 'Save'}</button></div>
       </form>
     </div>

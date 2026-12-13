@@ -52,6 +52,7 @@ export interface Settings {
   pickup_pin?: boolean;
   womens_comfort?: boolean;
   block_overdue_days?: number;
+  min_daily_trips?: number; min_trips_days?: number[]; offline_after_missed?: number; offline_after_idle_min?: number;
   weekly_pay_min?: number;
   currency: string;
   base_fare: number;

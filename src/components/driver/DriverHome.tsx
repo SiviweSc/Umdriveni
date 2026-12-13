@@ -24,6 +24,35 @@ import { isSunday, numBalance, payDayText, saDate, type Balance } from '@/lib/st
 
 type Earnings = { todayTrips: number; today: number; todayCash: number; todayChange: number; week: number; weekTrips: number };
 type Pt = { lat: number; lng: number };
+type Rules = { min: number; applies_today: boolean; missed_limit: number; idle_min: number; trips_today: number; warnings_7d: number; last_offline: { kind: 'missed_requests' | 'idle'; at: string } | null };
+const offlineWhy = (r: Rules) => r.last_offline?.kind === 'idle'
+  ? `your app was closed for more than ${r.idle_min} minutes`
+  : `you missed ${r.missed_limit} trip requests in a row`;
+
+/** Today's minimum trips, the warning count, and why the driver was set offline. */
+function RulesCard({ r, online }: { r: Rules; online: boolean }) {
+  const [more, setMore] = useState(false);
+  const done = r.trips_today >= r.min;
+  const at = r.last_offline ? new Date(r.last_offline.at).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' }) : '';
+  return (
+    <div className={`rules-card ${done ? 'ok' : ''}`}>
+      {!online && r.last_offline && <div className="rules-off"><Icon name="alert" size={18} /><span>You were set offline at {at} because {offlineWhy(r)}. Go online again when you&apos;re ready to accept trips.</span></div>}
+      {r.min > 0 && r.applies_today && <>
+        <div className="row between" style={{ alignItems: 'center' }}>
+          <b>{done ? `Thank you: ${r.trips_today} trips today 💚` : `Today: ${r.trips_today} of ${r.min} trips`}</b>
+          <span className="rules-dots">{Array.from({ length: r.min }, (_, i) => <i key={i} className={i < r.trips_today ? 'on' : ''} />)}</span>
+        </div>
+        <div className="tiny muted" style={{ marginTop: 4 }}>{done ? 'Riders are still waiting: every extra trip helps.' : `Riders are waiting for cars. We'd really appreciate it if you could do at least ${r.min} trips a day.`}</div>
+      </>}
+      <button className="link tiny" style={{ marginTop: 6 }} onClick={() => setMore(!more)}>{more ? 'Hide' : 'How it works'}</button>
+      {more && <ul className="rules-list tiny">
+        {r.min > 0 && <li>We kindly ask every driver to do at least <b>{r.min} trips</b> a day, so riders don&apos;t wait long.</li>}
+        {r.missed_limit > 0 && <li>Accept or pass every trip request. If you miss <b>{r.missed_limit} in a row</b>, you are set offline so riders don&apos;t wait.</li>}
+        {r.idle_min > 0 && <li>Only be online when you can drive. If your app is closed for <b>{r.idle_min} minutes</b>, you are set offline. Tap Go offline when you stop.</li>}
+      </ul>}
+    </div>
+  );
+}
 
 export function DriverHome({ profile: initial, regions, onSignContract }: { profile: DriverProfile; regions: Region[]; onSignContract?: () => void }) {
   const toast = useToast();
@@ -55,6 +84,9 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   const [payday, setPayday] = useState<Balance | null>(null);
   const [payTick, setPayTick] = useState(0);
   const [blocked, setBlocked] = useState(0);
+  const [rules, setRules] = useState<Rules | null>(null);
+  const loadRules = useCallback(() => { supabase().rpc('my_rules').then(({ data }) => { if (data) setRules(data as Rules); }); }, []);
+  useEffect(() => { loadRules(); const iv = setInterval(loadRules, 60000); return () => clearInterval(iv); }, [loadRules, profile.id]);
   useEffect(() => { supabase().rpc('my_pay_block').then(({ data }) => setBlocked(Number(data) || 0)); }, [profile.id, payTick]);
   useEffect(() => {
     supabase().rpc('driver_balances', { p_driver: profile.id }).then(({ data }) => setPayday(((data as Balance[] | null) ?? []).map(numBalance)[0] ?? null));
@@ -139,10 +171,15 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
 
   const sendLocation = useCallback(async (force = false) => {
     const p = meRef.current;
-    if (!p || (!force && Date.now() - lastSent.current < 10000)) return;
+    if (!force && Date.now() - lastSent.current < 10000) return; // no GPS yet: still say "the app is open"
     lastSent.current = Date.now();
-    await sb.rpc('set_driver_status', { p_online: onlineRef.current, p_lat: p.lat, p_lng: p.lng });
-  }, [sb]);
+    // the heartbeat never switches the driver online: the office's rules may have set them offline
+    const { data, error } = await sb.rpc('driver_ping', { p_lat: p?.lat ?? null, p_lng: p?.lng ?? null });
+    if (!error && data === false && onlineRef.current) {
+      onlineRef.current = false; setOnline(false); loadRules();
+      toast('You have been set offline. Go online again when you are ready to accept trips.', true);
+    }
+  }, [sb, loadRules, toast]);
 
   // ---------- first load: car, online status, trip, requests, earnings. This is what "pick up where you left off" rests on.
   useEffect(() => {
@@ -239,7 +276,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     const { error } = await sb.rpc('set_driver_status', { p_online: goingOnline, p_lat: p?.lat ?? null, p_lng: p?.lng ?? null });
     if (error) { setOnline(!goingOnline); return toast(errorText(error), true); }
     toast(goingOnline ? 'You are online' : 'You are offline');
-    loadOpen();
+    loadOpen(); loadRules();
   }
   async function accept(id: string) {
     setAccepting(id);
@@ -266,7 +303,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   else if (!vehicle || editCar || !profile.onboarded) body = <CarStep profile={profile} vehicle={vehicle} onboarding={!profile.onboarded} onCancel={() => setEditCar(false)} onDone={(v) => { setVehicle(v); setEditCar(false); setProfile({ ...profile, onboarded: true }); loadOpen(); }} />;
   else if (!vehicle.is_active) body = <><h2>Hi {first}</h2><div className="notice" style={{ marginTop: 14 }}>Your car ({vehicle.plate}) has been taken off the road by the Umdriveni office. Contact them to get back on the road.</div></>;
   else if (trip) body = <TripView ride={trip} party={party} badge={badges[trip.id]} unread={chatOpen ? 0 : chat.unread} onChat={() => { setChatOpen(true); chat.clear(); }}
-    onChange={(r) => { setTrip(r); if (!r) { loadOpen(); loadEarnings(); } }} onRate={(rideId, name, noShow) => setRate({ rideId, name, noShow })} />;
+    onChange={(r) => { setTrip(r); if (!r) { loadOpen(); loadEarnings(); loadRules(); } }} onRate={(rideId, name, noShow) => setRate({ rideId, name, noShow })} />;
   else {
     const owe = earn ? earn.todayCash - earn.today : 0;
     body = (
@@ -285,7 +322,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
         {profile.suspended && !online
           ? <button className="big-toggle off" style={{ marginTop: 12, opacity: 0.55 }} onClick={() => openCases[0] ? setCaseOpen(openCases[0].id) : setShowHelp(true)}>Suspended: can&apos;t go online</button>
           : <button className={`big-toggle ${online ? 'on' : 'off'}`} style={{ marginTop: 12 }} onClick={() => toggle()}>{online ? 'Go offline' : 'Go online'}</button>}
-        {online && <p className="tiny muted" style={{ marginTop: 6, textAlign: 'center' }}>You stay online if you close the app. Your screen stays on while it&apos;s open.</p>}
+        {online && <p className="tiny muted" style={{ marginTop: 6, textAlign: 'center' }}>Keep the app open while you&apos;re online. Tap Go offline when you stop driving.</p>}
+        {rules && <RulesCard r={rules} online={online} />}
         <div className="grid2" style={{ marginTop: 14 }}>
           <div className="stat"><div className="tiny muted">Today ({earn?.todayTrips ?? 0} trips)</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.today)}</div></div>
           <div className="stat"><div className="tiny muted">Last 7 days ({earn?.weekTrips ?? 0})</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.week)}</div></div>

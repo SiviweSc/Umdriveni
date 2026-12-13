@@ -457,3 +457,13 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 
 ## v45.1 — Animated opening screen
 - `#boot` splash in `src/app/layout.tsx` (pure HTML/CSS, shows before any JavaScript loads): pin drops in with pulse rings, name fades up, a car drives along a moving road, loading dots. Hides after page load (at least 1.3 s, at most 7 s); respects reduced-motion.
+- v45.1.1: network failures ("Failed to send a request to the Edge Function", "Failed to fetch") now show a clear "check your mobile data" message.
+
+## v45.2 — Driver rules + card window fix
+- **Driver rules** (Admin → Settings → Driver rules; 0 switches a rule off): minimum **2 trips a day** (checked 23:45, warning push, "3 warnings this week → office will contact you"; quiet days with <5 requests in the area skipped; never auto-suspends); **missed 2 trip requests in a row → offline**; **app closed 30 min → offline** (never during a trip). Every event is in `driver_rule_events`. Drivers see progress, the rules and why they were set offline on their home screen; /go Drivers tab shows trips today, missed requests, times set offline and warnings.
+- Driver heartbeat now uses `driver_ping()` (never switches a driver online), so automatic offline sticks. **Old app versions undo it**: upload this version.
+- **Card window**: PayFast's script load times out after 8 s; if its window hasn't appeared in ~5 s the rider goes to PayFast's own payment page; the window is forced above the app's sheets and the pay sheet closes when it opens. New log steps: app:engine-ready, app:window-opened, app:window-missing.
+
+## v45.3 — Friendly daily minimum + today's money on /go
+- The 2-trips-a-day minimum is now a **friendly request**: drivers who did fewer get a kind thank-you note at 23:45 asking for at least 2 trips a day. No warnings, nothing happens to their account. (Missed-requests and app-closed auto-offline rules unchanged.)
+- **/go "Today R" tab (super admin only)**: what Umdriveni made today (same sum as Admin → Finance: commission − partner share − discounts), fares, drivers' earnings, card vs cash, cash tips, and each driver's trips, fares, earnings and Umdriveni's share. Follows the area filter. Operations managers don't see it.
