@@ -120,8 +120,8 @@ function PaySheet({ due, arrived, cards, busy, onSaved, onCard, onCash, onClose,
   );
 }
 
-export function RideView({ ride, party, profile, cards, onCards, unread, changes, pinOn = false, onRide, onChat, onHelp, onDone, onChanges, onProfile }: {
-  ride: Ride; party: Party | null; profile: Profile; cards: CardGateway; onCards: () => void; unread: number; changes: ChangeTx[]; pinOn?: boolean;
+export function RideView({ ride, supply = null, party, profile, cards, onCards, unread, changes, pinOn = false, onRide, onChat, onHelp, onDone, onChanges, onProfile }: {
+  ride: Ride; supply?: Supply | null; party: Party | null; profile: Profile; cards: CardGateway; onCards: () => void; unread: number; changes: ChangeTx[]; pinOn?: boolean;
   onRide: (r: Ride) => void; onChat: () => void; onHelp: () => void; onDone: () => void; onChanges: () => void; onProfile?: (p: Partial<Profile>) => void;
 }) {
   const payFn = cards.fn;
@@ -227,8 +227,10 @@ export function RideView({ ride, party, profile, cards, onCards, unread, changes
     : `I'm on an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. Follow my trip live: ${tripLink(r.share_token)}`;
   return <>
     <span className={`pill ${STATUS_PILL[r.status]}`}><span className="dot" />{STATUS_LABEL[r.status]}</span>
-    <div className="steps">{[0, 1, 2, 3].map((i) => <span key={i} className={i <= idx ? 'on' : ''} />)}</div>
-    <h2 style={{ marginTop: 10 }}>{r.status === 'requested' ? 'Looking for a nearby car…' : r.status === 'arrived' ? 'Your driver is outside' : r.status === 'in_progress' ? 'Enjoy the ride' : 'Your driver is coming'}</h2>
+    <div className="steps">{[0, 1, 2, 3].map((i) => <span key={i} className={i <= idx ? 'on' : r.status === 'requested' && i === idx + 1 ? 'next' : ''} />)}</div>
+    {r.status === 'requested' && <Searching since={r.requested_at} quiet={!!supply && !supply.online} />}
+    {r.status === 'requested' && <NoDrivers supply={supply} />}
+    <h2 style={{ marginTop: 10 }}>{r.status === 'requested' ? (supply && !supply.online ? 'Waiting for a driver to come online…' : 'Looking for a nearby car…') : r.status === 'arrived' ? 'Your driver is outside' : r.status === 'in_progress' ? 'Enjoy the ride' : 'Your driver is coming'}</h2>
     {party?.driver_name && <SafetyCard r={r} party={party} pin={pin} eta={eta} unread={unread} onChat={onChat} />}
     <WomenWait r={r} />
     <div style={{ marginTop: 16 }}>
@@ -248,7 +250,7 @@ export function RideView({ ride, party, profile, cards, onCards, unread, changes
       <div className="wait-card"><b>Waiting too long?</b>
         <div className="small" style={{ margin: '4px 0 10px' }}>WhatsApp the Umdriveni office and we&apos;ll let you know as soon as a car is available.</div>
         <a className="btn wa block" target="_blank" rel="noopener" href={waLink(HELP_WA, supportText(r, profile))}>WhatsApp Umdriveni</a>
-        <div className="tiny muted" style={{ marginTop: 6 }}>Requests are cancelled automatically if no driver accepts within 12 minutes.</div></div>
+        <div className="tiny muted" style={{ marginTop: 6 }}>Requests are cancelled automatically if no driver accepts within 20 minutes.</div></div>
     )}
     <button className="btn ghost block" style={{ marginTop: 10 }} onClick={onHelp}>Help</button>
     {r.status !== 'in_progress' && <button className="btn ghost block" style={{ marginTop: 10 }} onClick={() => setCancelling(true)}>Cancel ride</button>}
@@ -285,4 +287,41 @@ function Completed({ r, party, paidHow, changes, onChanges, onChat, onDone, onRi
     {chatOpen && <button className="btn ghost block" style={{ marginTop: 12 }} onClick={onChat}><Icon name="chat" size={18} /> Left something behind? Message your driver</button>}
     <button className="btn block" style={{ marginTop: 16 }} onClick={onDone}>Continue</button>
   </>;
+}
+
+export type Supply = { online: number; free: number };
+/** Honest wait message: no drivers online near the pickup, or all of them busy. Nothing when a driver is free. */
+export function NoDrivers({ supply, booking = false }: { supply: Supply | null; booking?: boolean }) {
+  if (!supply || supply.free > 0) return null;
+  const none = supply.online === 0;
+  return (
+    <div className={`nodrivers ${none ? 'none' : 'busy'}`} role="status">
+      <Icon name={none ? 'alert' : 'clock'} size={20} />
+      <div><b>{none ? 'No drivers available right now' : 'All our drivers are busy right now'}</b>
+        <div className="small">{none
+          ? (booking ? "Sorry, there are no Umdriveni drivers online near you at the moment. You can still request: the moment a driver comes online they get your ride, and we keep trying for 20 minutes." : "Sorry, no Umdriveni drivers are online near you at the moment. Your request stays open for 20 minutes and goes to the first driver who comes online. You can cancel any time.")
+          : (booking ? 'Your ride will go to the first driver who finishes a trip, so it may take longer than usual. We keep trying for 20 minutes.' : "Your ride goes to the first driver who finishes their trip. Thanks for waiting: we keep trying for 20 minutes.")}</div></div>
+    </div>
+  );
+}
+
+const SEARCH_LINES = ['Checking drivers near you', 'Sending your request', 'Waiting for a driver to accept'];
+/** "Finding a driver": a radar around your pickup with cars closing in, a changing line and how long you've waited. */
+function Searching({ since, quiet }: { since: string; quiet: boolean }) {
+  const [t, setT] = useState(Date.now());
+  useEffect(() => { const iv = setInterval(() => setT(Date.now()), 1000); return () => clearInterval(iv); }, []);
+  const secs = Math.max(0, Math.floor((t - +new Date(since)) / 1000));
+  const line = quiet ? 'Waiting for a driver to come online' : SEARCH_LINES[Math.floor(secs / 4) % SEARCH_LINES.length];
+  return (
+    <div className={`searching ${quiet ? 'quiet' : ''}`} aria-hidden="true">
+      <div className="radar">
+        <i className="ring" /><i className="ring r2" /><i className="ring r3" />
+        <i className="sweep" />
+        {!quiet && <><span className="scar c1"><Icon name="car" size={13} /></span><span className="scar c2"><Icon name="car" size={13} /></span><span className="scar c3"><Icon name="car" size={13} /></span></>}
+        <span className="me"><Icon name="pin" size={20} /></span>
+      </div>
+      <div className="searching-txt"><b key={line}>{line}<span className="sdots"><i>.</i><i>.</i><i>.</i></span></b>
+        <span className="tiny muted">{Math.floor(secs / 60)}:{String(secs % 60).padStart(2, '0')} · up to 20 min</span></div>
+    </div>
+  );
 }

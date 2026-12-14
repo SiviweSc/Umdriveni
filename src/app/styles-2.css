@@ -713,3 +713,40 @@ body>div:has(>iframe[src*="payfast"]){z-index:2147483646!important}
 .go-money-grid span{font-size:11.5px;color:var(--muted);font-weight:600}.go-money-grid b{font-size:16px}
 .go-h{margin:14px 4px 6px;font-size:14px}
 .go-earn-amt{color:var(--green-ink)}
+/* v45.6 card payments page */
+.pay-issue{border:1.5px solid #F0D9B5;background:#FFF9EF;border-radius:14px;padding:12px;margin-top:10px;display:flex;flex-direction:column;gap:4px}
+/* v45.7 no drivers available */
+.nodrivers{display:flex;gap:10px;align-items:flex-start;border-radius:16px;padding:12px 14px;margin-top:12px}
+.nodrivers.none{background:#FEF3E2;color:#6b3a06;border:1.5px solid #F3D19C}
+.nodrivers.busy{background:#EEF3FB;color:#1d3557;border:1.5px solid #CFDCF0}
+.nodrivers b{display:block;font-size:15px;margin-bottom:2px}
+.nodrivers svg{flex:none;margin-top:2px}
+/* v45.8 finding a driver: radar */
+.steps span.next{position:relative;overflow:hidden}
+.steps span.next::after{content:"";position:absolute;inset:0;width:40%;border-radius:9px;background:linear-gradient(90deg,transparent,var(--green),transparent);animation:stepSweep 1.6s ease-in-out infinite}
+@keyframes stepSweep{0%{transform:translateX(-100%)}100%{transform:translateX(260%)}}
+.searching{display:flex;align-items:center;gap:14px;margin:14px 0 2px}
+.radar{position:relative;width:84px;height:84px;flex:none;border-radius:50%;background:radial-gradient(circle,#E6F1EA 0%,#F4F8F5 70%);overflow:hidden}
+.radar .ring{position:absolute;left:50%;top:50%;width:84px;height:84px;margin:-42px 0 0 -42px;border-radius:50%;border:2px solid var(--green);opacity:0;animation:radarPing 2.4s ease-out infinite}
+.radar .ring.r2{animation-delay:.8s}.radar .ring.r3{animation-delay:1.6s}
+.radar .sweep{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 0deg,rgba(31,90,67,.28),rgba(31,90,67,0) 70deg,transparent 360deg);animation:radarSpin 2.4s linear infinite}
+.radar .me{position:absolute;left:50%;top:50%;transform:translate(-50%,-58%);color:var(--green);z-index:2;animation:meBob 1.2s ease-in-out infinite alternate}
+.radar .scar{position:absolute;width:22px;height:22px;border-radius:50%;background:#fff;color:var(--green);display:grid;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.15);z-index:1;opacity:0}
+.radar .c1{animation:carIn1 3.6s ease-in-out infinite}.radar .c2{animation:carIn2 3.6s ease-in-out 1.2s infinite}.radar .c3{animation:carIn3 3.6s ease-in-out 2.4s infinite}
+@keyframes radarPing{0%{transform:scale(.2);opacity:.7}100%{transform:scale(1);opacity:0}}
+@keyframes radarSpin{to{transform:rotate(360deg)}}
+@keyframes meBob{to{transform:translate(-50%,-70%)}}
+@keyframes carIn1{0%{left:4px;top:8px;opacity:0}20%{opacity:1}70%{left:24px;top:24px;opacity:1}100%{left:26px;top:26px;opacity:0}}
+@keyframes carIn2{0%{left:60px;top:10px;opacity:0}20%{opacity:1}70%{left:42px;top:28px;opacity:1}100%{left:40px;top:30px;opacity:0}}
+@keyframes carIn3{0%{left:30px;top:62px;opacity:0}20%{opacity:1}70%{left:34px;top:46px;opacity:1}100%{left:34px;top:44px;opacity:0}}
+.searching-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
+.searching-txt b{font-size:15px;animation:lineIn .4s ease both}
+@keyframes lineIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.searching-txt .sdots i{font-style:normal;animation:dotBlink 1.2s infinite}.searching-txt .sdots i:nth-child(2){animation-delay:.2s}.searching-txt .sdots i:nth-child(3){animation-delay:.4s}
+@keyframes dotBlink{0%,100%{opacity:.2}50%{opacity:1}}
+.searching.quiet .radar{background:radial-gradient(circle,#F3EEE4 0%,#F8F6F1 70%)}
+.searching.quiet .ring{border-color:#C9B78F;animation-duration:3.6s}
+.searching.quiet .sweep{background:conic-gradient(from 0deg,rgba(150,120,60,.2),transparent 70deg,transparent 360deg);animation-duration:4s}
+.searching.quiet .me{color:#9a7a2c}
+@media (prefers-reduced-motion:reduce){.searching *,.steps span.next::after{animation:none!important}.radar .ring{opacity:.25}}
+.searching-txt .sdots{display:inline}

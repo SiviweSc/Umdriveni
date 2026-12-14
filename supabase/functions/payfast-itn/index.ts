@@ -4,6 +4,8 @@
 //   3. the merchant is ours and the amount is the trip's amount   4. the payment is COMPLETE
 // It also records the sender's IP against PayFast's servers in the log. Everything is logged in payfast_itn.
 // v7: saves the card token when the rider asked to keep their card (custom_str2 = "save").
+// v8: record_card_payment() decides what a payment means (normal, already paid → double payment, paid after switching to cash,
+//     cancelled trip → refund due); money for an unknown trip or with the wrong amount is flagged for the owner in payment_issues.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { md5, pfConfig, phpEncode } from "./pf.ts";
@@ -59,9 +61,17 @@ Deno.serve(async (req) => {
   }
 
   const { data: ride } = await sb.from("rides").select("id,rider_id,est_fare,discount_amount,wallet_applied,pay_status,payment_method").eq("id", d.m_payment_id).maybeSingle();
-  if (!ride) return fail("trip not found");
+  const complete = d.payment_status === "COMPLETE", pf = d.pf_payment_id || null, amt = Number(d.amount_gross || 0);
+  if (!ride) {
+    if (complete) await sb.rpc("log_payment_issue", { p_ride: null, p_kind: "unknown_payment", p_amount: amt, p_pf: pf, p_detail: `PayFast payment ${pf} for "${String(d.m_payment_id).slice(0, 40)}", which isn't an Umdriveni trip. Check it on PayFast.` });
+    return fail("trip not found");
+  }
   const due = Math.round((Number(ride.est_fare) - Number(ride.discount_amount || 0) - Number(ride.wallet_applied || 0)) * 100) / 100;
-  if (Math.abs(Number(d.amount_gross) - due) > 0.01) return fail(`amount ${d.amount_gross} is not the R${due.toFixed(2)} due`);
+  if (Math.abs(amt - due) > 0.01) {
+    // money arrived but not the amount due: never mark the trip paid, ask the owner to sort it out
+    if (complete) await sb.rpc("log_payment_issue", { p_ride: ride.id, p_kind: "amount_mismatch", p_amount: amt, p_pf: pf, p_detail: `Paid R${amt.toFixed(2)} by card but the trip costs R${due.toFixed(2)}. The trip was not marked paid.` });
+    return fail(`amount ${d.amount_gross} is not the R${due.toFixed(2)} due`);
+  }
 
   // the rider ticked "save my card": keep PayFast's token (never the card number) for one-tap payments
   if (d.payment_status === "COMPLETE" && d.token && d.custom_str2 === "save" && d.custom_str1 && d.custom_str1 === ride.rider_id) {
@@ -70,12 +80,18 @@ Deno.serve(async (req) => {
   }
 
   // 4. only a completed payment marks the trip paid
-  if (d.payment_status === "COMPLETE") {
-    await sb.from("rides").update({ pay_status: "paid", paid_at: new Date().toISOString(), paid_amount: Number(d.amount_gross), pay_provider: "payfast", pay_ref: d.pf_payment_id || null })
-      .eq("id", ride.id).neq("pay_status", "paid");
+  let outcome: string | null = null;
+  if (complete) {
+    const { data, error } = await sb.rpc("record_card_payment", { p_ride: ride.id, p_amount: amt, p_pf: pf });
+    if (error) {
+      // never lose a payment: log it and answer with an error so PayFast sends the notification again
+      await sb.from("payfast_itn").insert({ ...log, valid: true, problem: `could not record the payment, PayFast will retry: ${error.message}`.slice(0, 300) });
+      return new Response("retry", { status: 500 });
+    }
+    outcome = String(data);
   } else if (d.payment_status === "CANCELLED" && ride.pay_status === "pending") {
     await sb.from("rides").update({ pay_status: "unpaid" }).eq("id", ride.id).eq("pay_status", "pending");
   }
-  await sb.from("payfast_itn").insert({ ...log, valid: true, problem: ipNote });
+  await sb.from("payfast_itn").insert({ ...log, valid: true, problem: [outcome && outcome !== "paid" ? outcome : null, ipNote].filter(Boolean).join(" · ") || null });
   return ok();
 });

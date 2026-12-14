@@ -21,7 +21,7 @@ import { useToast } from '@/components/Toast';
 import { saDate } from '@/lib/statements';
 import { pnl, type FinanceSummary } from '@/lib/finance';
 
-const EXPIRE_MIN = 12; // requests nobody accepts are cancelled after 12 minutes
+const EXPIRE_MIN = 20; // requests nobody accepts are cancelled after 20 minutes
 type Person = Pick<Profile, 'id' | 'full_name' | 'phone' | 'region' | 'is_test'> & { gender?: string | null; avatar_url?: string | null };
 interface Offer { id: string; ride_id: string; driver_id: string; status: string; expires_at: string }
 interface Data {

@@ -474,3 +474,15 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 
 ## v45.5 — Apps update themselves
 - `/api/version` (no-store) returns the live `package.json` version; every build carries its own (`NEXT_PUBLIC_APP_VERSION`). `AutoUpdate` (in the root layout) checks on open, whenever the app comes back to the screen, and every 3 minutes; when a newer version is live it refreshes the service worker and reloads (not while typing, at most once per 2 minutes so it can't loop). **Always bump `version` in package.json when you release.**
+
+## v45.6 — Card payments hardened
+- `record_card_payment()` (called by `payfast-itn` v8 for every confirmed PayFast payment, locks the trip): normal → paid; same notification again → ignored; **second payment** for a paid trip → `double_payment` issue; paid on PayFast while switching to cash and the trip hadn't started → back to a card trip (driver told not to take cash); trip already **started with cash** → `paid_twice` issue; payment lands after the trip was **cancelled** → into the rider's wallet (same policy as `refund_wallet_on_cancel`). Wrong amount / unknown trip → issue, never marked paid. If recording fails the ITN answers 500 so PayFast retries.
+- `payment_issues` (owner only) + push to the owner; **Admin → Card payments** (`/admin/payments`): issues with *Put in rider's wallet* / *I refunded it on PayFast* / *No action needed* (`resolve_payment_issue`), card trips stuck waiting for payment > 20 min, last 30 days of card payments with PayFast numbers, rejected PayFast messages.
+- Driver gets a push the moment the rider pays ("Don't take cash"); rider is told when a cancelled paid trip's money goes to their wallet; coming back from PayFast the app keeps checking for up to a minute until the payment is confirmed.
+
+## v45.7 — 20-minute requests + "no drivers available"
+- Requests nobody accepts are cancelled after **20 minutes** (was 12): `expire_ride_requests` ("No driver accepted within 20 minutes"), `dispatch_next` keeps offering for the whole 20 minutes, rider/admin/console texts updated.
+- `drivers_available(lat, lng)` → `{ online, free }` within 40 km of the pickup (fresh GPS, active, real drivers). Riders see **"No drivers available right now"** (none online) or **"All our drivers are busy right now"** (online but all on trips) on the booking screen before they slide, and while waiting ("Waiting for a driver to come online…"). They can still request.
+
+## v45.8 — Finding-a-driver animation
+- `Searching` in RideView while a request waits: radar around the pickup pin (pings + sweep), cars driving in, rotating line (Checking drivers near you → Sending your request → Waiting for a driver to accept), wait timer "1:25 · up to 20 min", and the next progress bar shimmers. Calmer sand-coloured version with no cars when no drivers are online. Respects reduced motion.

@@ -10,7 +10,7 @@ import type { DriverStatus, Profile, RideFull, Vehicle } from '@/lib/database.ty
 import { useToast } from '@/components/Toast';
 import { ErrorNote, Loading } from '@/components/ui';
 
-const EXPIRE_MIN = 12; // requests nobody accepts are cancelled after 12 minutes (expire_ride_requests)
+const EXPIRE_MIN = 20; // requests nobody accepts are cancelled after 20 minutes (expire_ride_requests)
 type Person = Pick<Profile, 'id' | 'full_name' | 'phone'>;
 type DriverRow = Pick<Profile, 'id' | 'full_name' | 'phone' | 'onboarded' | 'region' | 'is_test'>;
 interface Offer { id: string; ride_id: string; driver_id: string; status: string; distance_km: number | null; offered_at: string; expires_at: string; reason: string | null; whatsapp_status: string | null; whatsapp_error: string | null; push_sent: number | null; sms_status: string | null }

@@ -16,7 +16,7 @@ import { ChatSheet, useTripChat } from '@/components/driver/Support';
 import type { RiderProfile } from './RiderApp';
 import { SearchScreen } from './SearchScreen';
 import { SlideToAccept } from './Slide';
-import { RideView, type ChangeTx, type Party } from './RideView';
+import { RideView, type ChangeTx, type Party, NoDrivers, type Supply } from './RideView';
 import { HelpCentre } from './HelpCentre';
 import { InviteSheet, loadPromos, PosterPopup, ProfileSheet, RiderMenu, TripsSheet, WalletSheet, ZiKipani } from './Extras';
 import { SosButton, SosSheet } from '@/components/Sos';
@@ -51,6 +51,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const [pinLabel, setPinLabel] = useState<{ text: string; bad: boolean; lift: boolean }>({ text: 'Move the map', bad: false, lift: false });
   const [freq, setFreq] = useState<{ mine: Spot[]; all: Spot[] }>({ mine: [], all: [] });
   const [carsOnline, setCarsOnline] = useState(0);
+  const [supply, setSupply] = useState<Supply | null>(null);
   // ---------- money
   const [wallet, setWallet] = useState({ balance: 0, pending: 0 });
   const [useWallet, setUseWallet] = useState(true);
@@ -124,8 +125,13 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     // back from a card gateway's own page (Yoco, or PayFast without the in-app window)
     const payRide = pp.get('ride'), payRes = pp.get('pay');
     if (payRide && payRes) cardGateway().then(async (c) => {
-      const v = await verifyPayment(payRide, c.fn);
-      toast(v.pay_status === 'paid' ? 'Payment received. Your driver can start the trip' : payRes === 'success' ? 'Payment is being confirmed. Check again in a moment.' : 'Payment not completed. Try again, or switch to cash.', v.pay_status !== 'paid');
+      let v = await verifyPayment(payRide, c.fn);
+      if (v.pay_status !== 'paid' && payRes === 'success') {
+        // PayFast confirms with us a few seconds after the rider is back: keep checking for up to a minute
+        toast('Payment is being confirmed…');
+        for (let i = 0; i < 20 && v.pay_status !== 'paid'; i++) { await new Promise((ok) => setTimeout(ok, 3000)); v = await verifyPayment(payRide, c.fn).catch(() => v); }
+      }
+      toast(v.pay_status === 'paid' ? 'Payment received. Your driver can start the trip' : payRes === 'success' ? 'PayFast is still confirming your payment. Your driver will see it as soon as it arrives.' : 'Payment not completed. Try again, or switch to cash.', v.pay_status !== 'paid' && payRes !== 'success');
       if (v.pay_status) setRide((r) => (r && r.id === payRide ? { ...r, ...v } as Ride : r));
     });
     if ([...pp.keys()].length) history.replaceState(null, '', location.pathname);
@@ -254,6 +260,17 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     load(); const iv = setInterval(load, 15000);
     return () => clearInterval(iv);
   }, [sb, ride, mapReady]);
+
+  // drivers online and free near the pickup: tell the rider honestly before and while they wait
+  const supplyAt = ride?.status === 'requested' ? { lat: +ride.pickup_lat, lng: +ride.pickup_lng } : !ride && pickup ? { lat: pickup.lat, lng: pickup.lng } : null;
+  const supplyKey = supplyAt ? `${supplyAt.lat.toFixed(3)},${supplyAt.lng.toFixed(3)}` : '';
+  useEffect(() => {
+    if (!supplyKey) { setSupply(null); return; }
+    const [lat, lng] = supplyKey.split(',').map(Number);
+    const load = () => sb.rpc('drivers_available', { p_lat: lat, p_lng: lng }).then(({ data }) => { if (data) setSupply(data as Supply); });
+    load(); const iv = setInterval(load, 20000);
+    return () => clearInterval(iv);
+  }, [sb, supplyKey]);
 
   // a tap on the map starts "choose on the map" there
   useEffect(() => {
@@ -428,7 +445,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const ready = !!(pickup && dropoff);
   let body;
   if (ride) {
-    body = <RideView ride={ride} party={party} profile={profile} pinOn={!!settings.pickup_pin} onProfile={(x) => setProfile((p) => ({ ...p, ...x }))} cards={cards} onCards={loadCards} unread={chat.unread} changes={changes}
+    body = <RideView ride={ride} supply={supply} party={party} profile={profile} pinOn={!!settings.pickup_pin} onProfile={(x) => setProfile((p) => ({ ...p, ...x }))} cards={cards} onCards={loadCards} unread={chat.unread} changes={changes}
       onRide={setRide} onChat={() => { chat.clear(); setChatFor({ ride, name: party?.driver_name }); }} onHelp={() => setHelp({ ride })} onDone={resetBooking} onChanges={() => { loadChanges(); loadWallet(); }} />;
     if (ride.status === 'requested' && !notif) body = <>{body}<div className="notify-card" style={{ marginTop: 12 }}><span className="ic"><Icon name="bell" /></span><div className="grow"><b>Turn on notifications</b><div className="small">We&apos;ll tell you the moment a driver accepts, even if you leave the app.</div></div><button className="btn sm" onClick={() => enableNotifications().then(() => setNotif(notificationsOn()))}>Allow</button></div></>;
   } else if (mapPick) {
@@ -441,7 +458,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     </>;
   } else {
     body = <>
-      <div className="row between"><h2>{ready ? 'Your ride' : 'Where to?'}</h2><span className={`pill ${carsOnline ? 'green live' : ''}`}><span className="dot" />{carsOnline ? `${carsOnline} car${carsOnline > 1 ? 's' : ''} online` : 'No cars online'}</span></div>
+      <div className="row between"><h2>{ready ? 'Your ride' : 'Where to?'}</h2>{(() => { const n = supply ? supply.online : carsOnline; return <span className={`pill ${n ? 'green live' : ''}`}><span className="dot" />{n ? `${n} car${n > 1 ? 's' : ''} online` : 'No cars online'}</span>; })()}</div>
       {!ready && promos.length > 0 && <button className="zk-chip" onClick={() => setSheet('zk')}>
         <span className="zk-thumb" style={{ backgroundImage: `url('${/^https?:/.test(promos[0]!.image_url) ? promos[0]!.image_url : `/${promos[0]!.image_url.replace(/^\/+/, '')}`}')` }} />
         <span className="grow"><b>Zi Kipani around you</b><span className="tiny">{promos[0]!.title}{promos.length > 1 ? ` + ${promos.length - 1} more` : ''}</span></span><span className="go">›</span></button>}
@@ -502,6 +519,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
           <p className="tiny muted" style={{ margin: '8px 2px 0' }}>{walletUse && !due ? `Paid in full from your wallet (${money2(walletUse)}).`
             : `${walletUse ? `${money2(walletUse)} from your wallet, then ` : ''}${pay === 'card' && cards.on ? (cards.card ? `${money(due)} with your saved card, in one tap once your driver accepts.` : `${money(due)} by card on PayFast's secure page once your driver accepts. You can save your card for next time.`) : `${money(due)} cash to your driver at pickup, before the trip starts. No change? It goes to your Umdriveni wallet.`}`}</p>
         </div>
+        <NoDrivers supply={supply} booking />
         <div style={{ marginTop: 16 }}><SlideToAccept key={`${quote.fare}-${disc}`} text={`Slide to accept ${money(quote.fare - disc)}`} onDone={requestRide} /></div>
         <p className="tiny muted" style={{ margin: '8px 2px 0', textAlign: 'center' }}>By sliding you accept this price. A driver then makes their way to you.</p>
       </>}
