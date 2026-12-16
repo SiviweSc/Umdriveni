@@ -12,7 +12,7 @@ import { logPay, payByCard, paySavedCard, removeSavedCard, verifyPayment, type C
 import { STATUS_PILL } from '@/components/ui';
 import { useToast } from '@/components/Toast';
 
-export type Party = { driver_name?: string | null; driver_phone?: string | null; car?: string | null; plate?: string | null; color?: string | null; driver_lat?: number | null; driver_lng?: number | null; driver_photo?: string | null };
+export type Party = { driver_name?: string | null; driver_phone?: string | null; car?: string | null; plate?: string | null; color?: string | null; driver_lat?: number | null; driver_lng?: number | null; driver_photo?: string | null; driver_rating?: number | string | null; driver_ratings?: number | null; driver_trips?: number | null };
 export interface ChangeTx { id: string; amount: number; note: string | null }
 
 const tripLink = (token?: string | null) => `https://www.umdriveni.app/?trip=${token ?? ''}`;

@@ -25,7 +25,7 @@ const EXPIRE_MIN = 20; // requests nobody accepts are cancelled after 20 minutes
 type Person = Pick<Profile, 'id' | 'full_name' | 'phone' | 'region' | 'is_test'> & { gender?: string | null; avatar_url?: string | null };
 interface Offer { id: string; ride_id: string; driver_id: string; status: string; expires_at: string }
 interface Data {
-  waiting: Ride[]; trips: Ride[]; drivers: Person[]; riders: Map<string, Person>; cars: Map<string, Vehicle>;
+  waiting: Ride[]; booked: Ride[]; trips: Ride[]; drivers: Person[]; riders: Map<string, Person>; cars: Map<string, Vehicle>;
   status: Map<string, DriverStatus>; busy: Map<string, Ride>; offers: Map<string, Offer>; regions: { id: string; name: string }[];
   rules: Map<string, DayRules>; minTrips: number;
 }
@@ -120,7 +120,7 @@ function Console({ me }: { me: Profile }) {
   const ringing = useRef(false);
 
   const load = useCallback(async () => {
-    const [rq, tr, drv, cars, st, off, regs, rl, set] = await Promise.all([
+    const [rq, tr, drv, cars, st, off, regs, rl, set, bk] = await Promise.all([
       sb.from('rides').select('*').eq('status', 'requested').order('requested_at').returns<Ride[]>(),
       sb.from('rides').select('*').in('status', ['accepted', 'arrived', 'in_progress']).order('accepted_at', { ascending: false }).returns<Ride[]>(),
       sb.from('profiles').select('id,full_name,phone,region,is_test,gender,avatar_url').eq('role', 'driver').eq('is_active', true).returns<Person[]>(),
@@ -130,15 +130,16 @@ function Console({ me }: { me: Profile }) {
       sb.from('regions').select('id,name').eq('active', true).order('sort').returns<{ id: string; name: string }[]>(),
       sb.rpc('driver_rules_today').returns<DayRules[]>(),
       sb.from('settings').select('min_daily_trips').eq('id', 1).maybeSingle<{ min_daily_trips: number }>(),
+      sb.from('rides').select('*').eq('status', 'scheduled').order('scheduled_for').limit(30).returns<Ride[]>(),
     ]);
     const bad = [rq, tr, drv, cars, st, off].find((x) => x.error);
     if (bad?.error) { setErr(errorText(bad.error)); return; }
-    const waiting = rq.data ?? [], trips = tr.data ?? [];
-    const riderIds = [...new Set([...waiting, ...trips].map((r) => r.rider_id).filter(Boolean) as string[])];
+    const waiting = rq.data ?? [], trips = tr.data ?? [], booked = bk.data ?? [];
+    const riderIds = [...new Set([...waiting, ...trips, ...booked].map((r) => r.rider_id).filter(Boolean) as string[])];
     const riders = riderIds.length ? (await sb.from('profiles').select('id,full_name,phone,region,is_test').in('id', riderIds).returns<Person[]>()).data ?? [] : [];
     setErr('');
     setData({
-      waiting, trips, drivers: drv.data ?? [], riders: new Map(riders.map((p) => [p.id, p])),
+      waiting, booked, trips, drivers: drv.data ?? [], riders: new Map(riders.map((p) => [p.id, p])),
       cars: new Map((cars.data ?? []).filter((v) => v.driver_id).map((v) => [v.driver_id as string, v])),
       status: new Map((st.data ?? []).map((s) => [s.driver_id, s])),
       busy: new Map(trips.filter((t) => t.driver_id).map((t) => [t.driver_id!, t])),
@@ -238,6 +239,7 @@ function Console({ me }: { me: Profile }) {
 
       <main className="go-list">
         {err && <div className="notice err">{err}</div>}
+        {tab === 'requests' && <BookedList rides={(data.booked ?? []).filter(inArea)} riders={data.riders} />}
         {tab === 'requests' && (waiting.length ? waiting.map((r) => {
           const rider = r.rider_id ? data.riders.get(r.rider_id) : undefined;
           const who = r.for_name || rider?.full_name || 'Rider', phone = r.for_phone || rider?.phone;
@@ -399,4 +401,25 @@ function TodayMoney({ drivers, stamp, area }: { drivers: Person[]; stamp: string
     </div>) : <Empty icon="car" title="No trips finished yet today" text="Money shows here as trips are completed." />}
     <p className="tiny muted" style={{ textAlign: 'center', margin: '8px 0 0' }}>Only you see this. Operations managers don&apos;t.</p>
   </>;
+}
+
+/** Rides riders booked for later: they turn into normal requests 15 minutes before pickup. */
+function BookedList({ rides, riders }: { rides: Ride[]; riders: Map<string, Person> }) {
+  if (!rides.length) return null;
+  const fmt = (d: Date) => {
+    const t = new Date(); t.setHours(0, 0, 0, 0); const x = new Date(d); x.setHours(0, 0, 0, 0);
+    const diff = Math.round((+x - +t) / 864e5);
+    return `${diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short' })} ${d.toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })}`;
+  };
+  return <div className="go-card go-booked">
+    <div className="row between"><b>Booked for later ({rides.length})</b><span className="tiny muted">go to drivers 15 min before</span></div>
+    {rides.map((r) => {
+      const rider = r.rider_id ? riders.get(r.rider_id) : undefined, who = r.for_name || rider?.full_name || 'Rider', phone = r.for_phone || rider?.phone;
+      return <div key={r.id} className="go-booked-row">
+        <span className="go-booked-when">{fmt(new Date(r.scheduled_for!))}</span>
+        <span className="grow" style={{ minWidth: 0 }}><span className="small">{r.pickup_address} → {r.dropoff_address}</span>
+          <span className="tiny muted">{who} · R{Math.round(+r.est_fare)} · {r.payment_method}{phone ? <> · <a href={`tel:${phone}`}>{phone}</a></> : null}</span></span>
+      </div>;
+    })}
+  </div>;
 }

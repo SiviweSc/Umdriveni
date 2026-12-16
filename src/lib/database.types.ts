@@ -3,7 +3,7 @@
 // Regenerate with: npx supabase gen types typescript --project-id rmvyjmpkkubjynefvutz
 
 export type Role = 'rider' | 'driver' | 'admin' | 'partner' | 'ops';
-export type RideStatus = 'requested' | 'accepted' | 'arrived' | 'in_progress' | 'completed' | 'cancelled';
+export type RideStatus = 'scheduled' | 'requested' | 'accepted' | 'arrived' | 'in_progress' | 'completed' | 'cancelled';
 
 export interface Profile {
   gender?: 'female' | 'male' | null;
@@ -93,6 +93,7 @@ export interface Ride {
   vehicle_id: string | null;
   region: string | null;
   status: RideStatus;
+  scheduled_for?: string | null;
   payment_method: 'cash' | 'card';
   pickup_address: string;
   dropoff_address: string;

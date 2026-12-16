@@ -46,7 +46,7 @@ const TOPICS: Topic[] = [
 const ACTIVE = ['requested', 'accepted', 'arrived', 'in_progress'];
 const ref = (r: Ride) => String(r.id).slice(0, 8).toUpperCase();
 const paid = (r: Ride) => Math.max(0, (+(r.final_fare ?? 0) || +r.est_fare || 0) - (+r.discount_amount || 0));
-const statusText = (r: Ride) => ({ completed: 'Completed', cancelled: 'Cancelled', requested: 'Looking for a driver', accepted: 'Driver on the way', arrived: 'Driver has arrived', in_progress: 'On the trip' } as Record<string, string>)[r.status] ?? r.status;
+const statusText = (r: Ride) => ({ scheduled: 'Booked for later', completed: 'Completed', cancelled: 'Cancelled', requested: 'Looking for a driver', accepted: 'Driver on the way', arrived: 'Driver has arrived', in_progress: 'On the trip' } as Record<string, string>)[r.status] ?? r.status;
 const chatOpenFor = (r: Ride) => !!r.driver_id && (ACTIVE.includes(r.status)
   || (r.status === 'completed' && !!r.completed_at && Date.now() - +new Date(r.completed_at) < 24 * 36e5)
   || (r.status === 'cancelled' && !!r.cancelled_at && Date.now() - +new Date(r.cancelled_at) < 2 * 36e5));

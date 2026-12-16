@@ -17,7 +17,7 @@ export const sizeText = (v?: { size?: string | null; seats?: number | null } | n
   v ? `${SIZES[(v.size as CarSize) || 'medium']?.label ?? 'Medium'} · ${v.seats ?? 4} seats` : '';
 
 export const STATUS_LABEL: Record<string, string> = {
-  requested: 'Finding a driver', accepted: 'Driver on the way', arrived: 'Driver has arrived',
+  scheduled: 'Booked for later', requested: 'Finding a driver', accepted: 'Driver on the way', arrived: 'Driver has arrived',
   in_progress: 'On the trip', completed: 'Trip complete', cancelled: 'Cancelled',
 };
 export const ACTIVE = ['requested', 'accepted', 'arrived', 'in_progress'] as const;

@@ -486,3 +486,11 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 
 ## v45.8 — Finding-a-driver animation
 - `Searching` in RideView while a request waits: radar around the pickup pin (pings + sweep), cars driving in, rotating line (Checking drivers near you → Sending your request → Waiting for a driver to accept), wait timer "1:25 · up to 20 min", and the next progress bar shimmers. Calmer sand-coloured version with no cars when no drivers are online. Respects reduced motion.
+
+## v45.9 — Book for later + driver ratings
+- **Book for later**: "When? Now / Later" on the booking screen (today + 6 days, every 15 min from 05:00 to 22:45, at least 30 min ahead; max 3 booked rides, none within 30 min of each other). `request_ride(..., p_scheduled_for)` saves status `scheduled` with `scheduled_for` and the fixed price; no driver or office alerts yet (`rides_notify` now uses the inserted status). `private.release_scheduled()` (cron every minute) turns rides due within 15 min into normal requests (`requested_at = now()`, dispatch starts, office alerted, rider told "Finding your driver for your 07:30 ride"); the open app switches to the trip. Riders see "Booked for later" on the home screen with Cancel (free; wallet money returned by the existing trigger). The dispatch console (/go → Requests) lists booked rides.
+- **Driver ratings**: `ride_party` now returns `driver_rating`, `driver_ratings`, `driver_trips` (completed real trips; ratings riders gave). The rider's driver card shows the stars, e.g. ★★★★★ 4.8 (23) · 61 trips, or "New driver" until 3 ratings.
+
+## v45.10 — "Later" like the big apps
+- A **Later** button beside "Where to?" (and a "Plan ahead? Reserve a ride" card on the home screen) opens **"When do you want to be picked up?"**: day chips, 15-minute time buttons, the chosen time in big type, and what booking ahead gives you (price locked, driver found 15 minutes before, free to cancel until a driver accepts). "I need a ride now" switches back.
+- With a time set the sheet says **Reserve a trip**, the Later button shows the time, the booking screen shows "Pickup Tomorrow 07:30 · Change", and the slider reads "Slide to reserve · R53". Replaces the Now/Later switch from v45.9.

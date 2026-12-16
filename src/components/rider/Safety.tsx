@@ -35,6 +35,7 @@ export function SafetyCard({ r, party, pin, eta, unread, onChat }: { r: Ride; pa
           : <span className="avatar initials" style={{ width: 72, height: 72, fontSize: 24 }}>{initials(party.driver_name)}</span>}
         <div className="grow" style={{ minWidth: 0 }}>
           <b style={{ fontSize: 18 }}>{party.driver_name}</b>
+          <DriverRating party={party} />
           <div className="small muted">{[party.color, party.car].filter(Boolean).join(' ')}</div>
           {party.plate && <div style={{ marginTop: 6 }}><span className="plate big">{party.plate}</span></div>}
           {eta && <div className="eta" style={{ marginTop: 4 }}>{eta}</div>}
@@ -119,6 +120,18 @@ export function ShareTrip({ text, link, profile, onProfile, onClose }: { text: s
         ) : <button className="link small" style={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}>+ Add a trusted contact</button>)}
         <button className="btn ghost block" onClick={native}><Icon name="install" size={18} /> Share another way</button>
       </div>
+    </div>
+  );
+}
+
+/** The driver's average rating from riders: "★ 4.8 · 23 trips", or "New driver" until they have 3 ratings. */
+export function DriverRating({ party }: { party: Party }) {
+  const n = party.driver_ratings ?? 0, trips = party.driver_trips ?? 0, avg = Number(party.driver_rating);
+  if (n < 3 || !avg) return <div className="drv-rating new"><Icon name="star" size={14} /> New driver{trips > 0 ? ` · ${trips} trip${trips === 1 ? '' : 's'}` : ''}</div>;
+  return (
+    <div className="drv-rating" aria-label={`Rated ${avg.toFixed(1)} out of 5 by ${n} riders`}>
+      <span className="stars">{[1, 2, 3, 4, 5].map((i) => <i key={i} className={avg >= i - 0.25 ? 'on' : avg >= i - 0.75 ? 'half' : ''}>★</i>)}</span>
+      <b>{avg.toFixed(1)}</b><span className="muted">({n}) · {trips} trips</span>
     </div>
   );
 }

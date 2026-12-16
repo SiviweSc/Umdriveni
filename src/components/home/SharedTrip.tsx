@@ -14,7 +14,7 @@ import { Avatar } from './Account';
 interface TripStatus { status: string; pickup_lat: number; pickup_lng: number; dropoff_lat: number; dropoff_lng: number; pickup_address: string; dropoff_address: string;
   passenger: string | null; passengers: number; driver_name: string | null; driver_phone: string | null; driver_photo: string | null; car: string | null; plate: string | null; color: string | null;
   driver_lat: number | null; driver_lng: number | null }
-const HEAD: Record<string, string> = { requested: 'Finding a driver…', accepted: 'Driver on the way', arrived: 'Driver has arrived', in_progress: 'On the way to drop-off', completed: 'Arrived safely', cancelled: 'Ride cancelled' };
+const HEAD: Record<string, string> = { scheduled: 'Ride booked for later', requested: 'Finding a driver…', accepted: 'Driver on the way', arrived: 'Driver has arrived', in_progress: 'On the way to drop-off', completed: 'Arrived safely', cancelled: 'Ride cancelled' };
 const STEP: Record<string, number> = { requested: 0, accepted: 1, arrived: 2, in_progress: 3, completed: 4 };
 
 /** The live trip page riders share on WhatsApp (?trip=token). No sign-in; links work for 24 hours. */

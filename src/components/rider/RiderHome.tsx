@@ -52,6 +52,12 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const [freq, setFreq] = useState<{ mine: Spot[]; all: Spot[] }>({ mine: [], all: [] });
   const [carsOnline, setCarsOnline] = useState(0);
   const [supply, setSupply] = useState<Supply | null>(null);
+  // booking for later
+  const [when, setWhen] = useState<'now' | 'later'>('now');
+  const [laterDay, setLaterDay] = useState(0);
+  const [laterTime, setLaterTime] = useState('');
+  const [booked, setBooked] = useState<Ride[]>([]);
+  const [laterOpen, setLaterOpen] = useState(false);
   // ---------- money
   const [wallet, setWallet] = useState({ balance: 0, pending: 0 });
   const [useWallet, setUseWallet] = useState(true);
@@ -105,6 +111,24 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     setChanges((data as ChangeTx[]) ?? []);
   }, [sb, profile.id]);
   const loadFreq = useCallback(async (r: Region | null) => { setFreq(await frequentSpots(profile.id, r, regions).catch(() => ({ mine: [], all: [] }))); }, [profile.id, regions]);
+
+  const loadBooked = useCallback(async () => {
+    const { data } = await sb.from('rides').select('*').eq('rider_id', profile.id).eq('status', 'scheduled').order('scheduled_for').limit(5);
+    setBooked((data as Ride[]) ?? []);
+  }, [sb, profile.id]);
+  // a booked ride is released to drivers 15 minutes before: open it as soon as that happens
+  useEffect(() => {
+    loadBooked();
+    if (ride) return;
+    const iv = setInterval(async () => {
+      const soon = booked.some((b) => +new Date(b.scheduled_for!) - Date.now() < 20 * 60000);
+      if (!soon) return;
+      const { data: act } = await sb.from('rides').select('*').eq('rider_id', profile.id).in('status', [...ACTIVE]).order('requested_at', { ascending: false }).limit(1);
+      if (act?.[0]) { openRide(act[0] as Ride); loadBooked(); }
+    }, 30000);
+    return () => clearInterval(iv);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ride?.id, booked.length]);
 
   // first load: active ride, wallet, rewards, card gateway
   useEffect(() => {
@@ -396,7 +420,15 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   }, [quote]);
 
   // ---------- book
+  const laterAt = when === 'later' && laterTime ? laterDate(laterDay, laterTime) : null;
+  async function cancelBooked(b: Ride) {
+    if (!confirm(`Cancel your ${laterLabel(new Date(b.scheduled_for!))} ride to ${b.dropoff_address}?`)) return;
+    const { error } = await sb.rpc('cancel_ride', { p_ride_id: b.id, p_reason: 'Rider cancelled a booked ride' });
+    if (error) return toast(errorText(error), true);
+    toast('Booked ride cancelled'); loadBooked(); loadWallet();
+  }
   const requestRide = async (reset: () => void) => {
+    if (when === 'later' && !laterAt) { reset(); return toast('Choose a day and time for your ride', true); }
     if (!pickup || !dropoff || !quote) return reset();
     // Women's comfort: saved on the profile, and copied onto the ride as it's booked
     if (settings.womens_comfort && women !== !!profile.women_comfort) {
@@ -414,6 +446,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       p_for_name: forOther ? forName.trim() : null, p_for_phone: forOther ? forPhone.trim() : null,
       p_accept_fare: quote.fare, p_use_wallet: walletUse > 0,
       p_promo_code: promo?.code ?? null, p_use_reward: !promo && useReward && rewardsLeft > 0,
+      p_scheduled_for: laterAt ? laterAt.toISOString() : null,
     });
     if (error) {
       reset(); const m = errorText(error); toast(m, true);
@@ -426,6 +459,12 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     if (r.discount_kind === 'promo') forget(PROMO_KEY);
     setPromo(null); setPromoOpen(false); promoTried.current = true;
     if (r.discount_kind) loadRewards();
+    if (r.status === 'scheduled') {
+      toast(`Booked for ${laterLabel(new Date(r.scheduled_for!))}. We'll start finding your driver 15 minutes before.`);
+      setWhen('now'); resetBooking(); loadBooked();
+      if (!notificationsOn() && pushSupported() && typeof Notification !== 'undefined' && Notification.permission === 'default') enableNotifications().then(() => setNotif(notificationsOn()));
+      return;
+    }
     openRide(r);
     if (!notificationsOn() && pushSupported() && typeof Notification !== 'undefined' && Notification.permission === 'default') enableNotifications().then(() => setNotif(notificationsOn()));
   };
@@ -458,7 +497,12 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     </>;
   } else {
     body = <>
-      <div className="row between"><h2>{ready ? 'Your ride' : 'Where to?'}</h2>{(() => { const n = supply ? supply.online : carsOnline; return <span className={`pill ${n ? 'green live' : ''}`}><span className="dot" />{n ? `${n} car${n > 1 ? 's' : ''} online` : 'No cars online'}</span>; })()}</div>
+      <div className="row between" style={{ gap: 10 }}>
+        <div style={{ minWidth: 0 }}><h2>{laterAt ? 'Reserve a trip' : ready ? 'Your ride' : 'Where to?'}</h2>
+          {laterAt ? <div className="tiny muted">Pickup {laterLabel(laterAt)} · price locked when you book</div>
+            : (() => { const n = supply ? supply.online : carsOnline; return <div className={`cars-line ${n ? 'on' : ''}`}><span className="dot" />{n ? `${n} car${n > 1 ? 's' : ''} online now` : 'No cars online right now'}</div>; })()}</div>
+        <button className={`later-chip ${laterAt ? 'set' : ''}`} onClick={() => setLaterOpen(true)}><Icon name="calendar" size={17} />{laterAt ? laterLabel(laterAt).replace('Tomorrow', 'Tmrw') : 'Later'}</button>
+      </div>
       {!ready && promos.length > 0 && <button className="zk-chip" onClick={() => setSheet('zk')}>
         <span className="zk-thumb" style={{ backgroundImage: `url('${/^https?:/.test(promos[0]!.image_url) ? promos[0]!.image_url : `/${promos[0]!.image_url.replace(/^\/+/, '')}`}')` }} />
         <span className="grow"><b>Zi Kipani around you</b><span className="tiny">{promos[0]!.title}{promos.length > 1 ? ` + ${promos.length - 1} more` : ''}</span></span><span className="go">›</span></button>}
@@ -469,6 +513,18 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
           <div className={`val ${dropoff ? '' : 'ph'}`}>{dropoff ? dropoff.name : 'Where are you going?'}</div></span><span className="edit">{dropoff ? 'Change' : ''}</span></button>
       </div>
       {gps === 'error' && !pickup && <p className="tiny" style={{ color: '#B3261E', margin: '8px 4px 0' }}>{gpsMsg}</p>}
+      {!ready && !laterAt && booked.length === 0 && <button className="plan-card" onClick={() => setLaterOpen(true)}>
+        <span className="grow"><b>Plan ahead?</b><span>Book your ride for later and lock in today&apos;s price.</span><span className="plan-btn">Reserve a ride</span></span>
+        <PlanArt />
+      </button>}
+      {!ready && booked.length > 0 && <div className="booked">
+        <div className="ss-h" style={{ padding: '14px 4px 6px' }}>Booked for later</div>
+        {booked.map((b) => <div key={b.id} className="booked-row">
+          <span className="booked-when"><b>{laterLabel(new Date(b.scheduled_for!), true)}</b><small>{new Date(b.scheduled_for!).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })}</small></span>
+          <span className="grow" style={{ minWidth: 0 }}><span className="small ellip">{b.pickup_address} → {b.dropoff_address}</span><span className="tiny muted">{money(+b.est_fare - +(b.discount_amount || 0))} · {b.payment_method === 'card' ? 'card' : +b.wallet_applied > 0 ? 'wallet + cash' : 'cash'}</span></span>
+          <button className="link tiny" onClick={() => cancelBooked(b)}>Cancel</button>
+        </div>)}
+      </div>}
       {!ready && chips.length > 0 && <><div className="ss-h" style={{ padding: '14px 4px 0' }}>Frequent spots</div>
         <div className="chips">{chips.map((x, i) => <button key={i} onClick={() => choose(x, !pickup ? 'pickup' : 'dropoff')}><Icon name={x.mine ? 'star' : 'flame'} size={15} /> {x.name}</button>)}</div></>}
       {!ready && <>
@@ -519,16 +575,22 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
           <p className="tiny muted" style={{ margin: '8px 2px 0' }}>{walletUse && !due ? `Paid in full from your wallet (${money2(walletUse)}).`
             : `${walletUse ? `${money2(walletUse)} from your wallet, then ` : ''}${pay === 'card' && cards.on ? (cards.card ? `${money(due)} with your saved card, in one tap once your driver accepts.` : `${money(due)} by card on PayFast's secure page once your driver accepts. You can save your card for next time.`) : `${money(due)} cash to your driver at pickup, before the trip starts. No change? It goes to your Umdriveni wallet.`}`}</p>
         </div>
-        <NoDrivers supply={supply} booking />
-        <div style={{ marginTop: 16 }}><SlideToAccept key={`${quote.fare}-${disc}`} text={`Slide to accept ${money(quote.fare - disc)}`} onDone={requestRide} /></div>
-        <p className="tiny muted" style={{ margin: '8px 2px 0', textAlign: 'center' }}>By sliding you accept this price. A driver then makes their way to you.</p>
+        {laterAt && <div className="later-sum"><Icon name="calendar" size={20} /><span className="grow"><b>Pickup {laterLabel(laterAt)}</b><span className="tiny muted">We start finding your driver 15 minutes before</span></span>
+          <button className="link small" onClick={() => setLaterOpen(true)}>Change</button></div>}
+        {when === 'now' && <NoDrivers supply={supply} booking />}
+        <div style={{ marginTop: 16 }}><SlideToAccept key={`${quote.fare}-${disc}-${when}`} text={laterAt ? `Slide to reserve · ${money(quote.fare - disc)}` : `Slide to accept ${money(quote.fare - disc)}`} onDone={requestRide} /></div>
+        <p className="tiny muted" style={{ margin: '8px 2px 0', textAlign: 'center' }}>{when === 'later' ? 'The price is fixed now. We start finding your driver 15 minutes before, and you can cancel for free until a driver accepts.' : 'By sliding you accept this price. A driver then makes their way to you.'}</p>
       </>}
     </>;
   }
 
+  const laterSheet = laterOpen && <LaterSheet day={laterDay} time={laterTime} onClose={() => setLaterOpen(false)}
+    onNow={() => { setWhen('now'); setLaterTime(''); setLaterOpen(false); }}
+    onSet={(d, t) => { setLaterDay(d); setLaterTime(t); setWhen('later'); setLaterOpen(false); }} />;
   const centre: [number, number] = region ? [+region.center_lat, +region.center_lng] : [+settings.center_lat, +settings.center_lng];
   return (
     <div className="shell">
+      {laterSheet}
       <div className="float-top">
         <button className="circle" aria-label="Menu" onClick={() => setSheet('menu')}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h16" /></svg></button>
         <div className="title-chip">Book a ride</div>
@@ -576,5 +638,68 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       {help && <HelpCentre profile={profile} hours={settings} startRide={help.ride} onClose={() => setHelp(null)} onChat={(r, name) => setChatFor({ ride: r, name })} onSos={() => { setHelp(null); setSosOpen(true); }} />}
       {chatFor && <ChatSheet rideId={chatFor.ride.id} me={profile.id} riderName={chatFor.name ?? 'Your driver'} role="rider" onClose={() => { setChatFor(null); chat.clear(); }} />}
     </div>
+  );
+}
+
+/** "Today 14:30", "Tomorrow 07:00", "Fri 19 Dec 09:15" (dayOnly: just the day part). */
+function laterLabel(d: Date, dayOnly = false) {
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const that = new Date(d); that.setHours(0, 0, 0, 0);
+  const diff = Math.round((+that - +today) / 864e5);
+  const day = diff === 0 ? 'Today' : diff === 1 ? 'Tomorrow' : d.toLocaleDateString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short' });
+  return dayOnly ? day : `${day} ${d.toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })}`;
+}
+function laterDate(dayOffset: number, hhmm: string) {
+  const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + dayOffset);
+  const [h, m] = hhmm.split(':').map(Number); d.setHours(h ?? 0, m ?? 0, 0, 0);
+  return d;
+}
+/** Times for a day: every 15 minutes from 05:00 to 22:45, and at least 30 minutes from now. */
+function laterTimes(dayOffset: number) {
+  const out: string[] = [], soonest = Date.now() + 30 * 60000;
+  for (let mins = 5 * 60; mins <= 22 * 60 + 45; mins += 15) {
+    const t = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    if (+laterDate(dayOffset, t) >= soonest) out.push(t);
+  }
+  return out;
+}
+/** "When do you want to be picked up?": a day, a time, what booking ahead gives you. */
+function LaterSheet({ day, time, onClose, onNow, onSet }: { day: number; time: string; onClose: () => void; onNow: () => void; onSet: (day: number, time: string) => void }) {
+  const days = Array.from({ length: 7 }, (_, i) => i).filter((i) => laterTimes(i).length > 0);
+  const [d, setD] = useState(days.includes(day) ? day : days[0] ?? 1);
+  const times = laterTimes(d);
+  const [t, setT] = useState(time && times.includes(time) ? time : times[0] ?? '');
+  useEffect(() => { if (!times.includes(t)) setT(times[0] ?? ''); }, [d]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="menu later-sheet" role="dialog" aria-label="Book a ride for later">
+        <h3>When do you want to be picked up?</h3>
+        <div className="later-big">{t ? laterLabel(laterDate(d, t)) : 'Choose a time'}</div>
+        <div className="when-days">{days.map((i) => <button key={i} className={d === i ? 'on' : ''} onClick={() => setD(i)}>{laterLabel(laterDate(i, '12:00'), true)}</button>)}</div>
+        <div className="later-times">{times.map((x) => <button key={x} className={t === x ? 'on' : ''} onClick={() => setT(x)}>{x}</button>)}</div>
+        <ul className="later-perks">
+          <li><Icon name="lock" size={18} /><span><b>Lock in your price.</b> The fare you see now is the fare you pay.</span></li>
+          <li><Icon name="clock" size={18} /><span><b>On time.</b> We start finding your driver 15 minutes before pickup.</span></li>
+          <li><Icon name="check" size={18} /><span><b>Free to cancel</b> until a driver accepts.</span></li>
+        </ul>
+        <button className="btn lg" style={{ width: '100%' }} disabled={!t} onClick={() => onSet(d, t)}>Set pickup time</button>
+        <button className="btn ghost" style={{ width: '100%', marginTop: 8 }} onClick={onNow}>I need a ride now</button>
+      </div>
+    </div>
+  );
+}
+/** Small original illustration for the "Plan ahead" card: a calendar and a car. */
+function PlanArt() {
+  return (
+    <svg className="plan-art" viewBox="0 0 120 90" aria-hidden="true">
+      <rect x="54" y="6" width="58" height="52" rx="8" fill="#fff" />
+      <rect x="54" y="6" width="58" height="14" rx="8" fill="#F6C343" /><rect x="54" y="14" width="58" height="6" fill="#F6C343" />
+      <rect x="66" y="2" width="4" height="10" rx="2" fill="#1F5A43" /><rect x="96" y="2" width="4" height="10" rx="2" fill="#1F5A43" />
+      {[0, 1, 2].map((r) => [0, 1, 2, 3].map((c) => <rect key={`${r}${c}`} x={61 + c * 12} y={26 + r * 10} width="8" height="6" rx="1.5" fill={r === 1 && c === 2 ? '#1F5A43' : '#E3EDE7'} />))}
+      <path d="M8 70l6-12c1.4-2.8 3.4-4 6.4-4h24c3 0 5 1.2 6.4 4l6 12h4c2.2 0 4 1.8 4 4v6c0 1.7-1.3 3-3 3H7c-1.7 0-3-1.3-3-3v-6c0-2.2 1.8-4 4-4Z" fill="#fff" />
+      <path d="M16 68l4.5-9c.8-1.6 2-2.3 3.8-2.3h18.4c1.8 0 3 .7 3.8 2.3L51 68Z" fill="#CFE3D7" />
+      <circle cx="18" cy="83" r="6" fill="#141816" /><circle cx="49" cy="83" r="6" fill="#141816" />
+      <circle cx="18" cy="83" r="2.4" fill="#ddd" /><circle cx="49" cy="83" r="2.4" fill="#ddd" />
+    </svg>
   );
 }

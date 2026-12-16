@@ -21,4 +21,4 @@ export function RangePicker({ value, onChange }: { value: RangeKey; onChange: (k
 export function Loading() { return <p className="muted">Loading…</p>; }
 export function ErrorNote({ text }: { text: string }) { return text ? <div className="notice err" role="alert">{text}</div> : null; }
 
-export const STATUS_PILL: Record<string, string> = { requested: 'sun', accepted: 'blue', arrived: 'blue', in_progress: 'green', completed: 'green', cancelled: 'red' };
+export const STATUS_PILL: Record<string, string> = { scheduled: 'blue', requested: 'sun', accepted: 'blue', arrived: 'blue', in_progress: 'green', completed: 'green', cancelled: 'red' };
