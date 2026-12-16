@@ -33,6 +33,14 @@ export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onC
   onChange: (r: TripRide | null) => void; onRate: (rideId: string, name: string, noShow: boolean) => void;
   unread?: number; onChat?: () => void;
 }) {
+  if (ride.kind === 'delivery') return <DeliveryView ride={ride} onChange={onChange} />;
+  return <RideTrip ride={ride} party={party} badge={badge} onChange={onChange} onRate={onRate} unread={unread} onChat={onChat} />;
+}
+function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: {
+  ride: TripRide; party: Party | null; badge?: Badge;
+  onChange: (r: TripRide | null) => void; onRate: (rideId: string, name: string, noShow: boolean) => void;
+  unread?: number; onChat?: () => void;
+}) {
   const toast = useToast();
   // the rider pays the fare less any discount (Umdriveni pays you that part) and wallet money
   const disc = Number(ride.discount_amount || 0);
@@ -184,5 +192,71 @@ export function RateRider({ rideId, name, noShow, onClose }: { rideId: string; n
         <button className="btn ghost block" style={{ marginTop: 8 }} onClick={onClose}>Skip</button>
       </div>
     </div>
+  );
+}
+
+type Delivery = { order_id: string; code: string; items: { name: string; size: string | null; qty: number; is_alcohol: boolean }[]; has_alcohol: boolean; note: string | null; shop: string; shop_whatsapp: string | null; customer: string; phone: string | null; status: string };
+/** A drinks delivery: collect at the shop, bring it to the customer, check ID for alcohol. Already paid by card: never take cash. */
+function DeliveryView({ ride, onChange }: { ride: TripRide; onChange: (r: TripRide | null) => void }) {
+  const toast = useToast();
+  const [d, setD] = useState<Delivery | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [idOk, setIdOk] = useState(false);
+  const [failing, setFailing] = useState(false);
+  useEffect(() => { supabase().rpc('delivery_details', { p_ride: ride.id }).then(({ data }) => setD(data as Delivery | null)); }, [ride.id]);
+  const going = ride.status === 'in_progress';
+  const target = going ? { lat: ride.dropoff_lat, lng: ride.dropoff_lng } : { lat: ride.pickup_lat, lng: ride.pickup_lng };
+  const nav = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
+  const first = (d?.customer ?? 'the customer').split(' ')[0];
+
+  async function step() {
+    setBusy(true);
+    const sb = supabase();
+    const res = ride.status === 'accepted' ? await sb.rpc('advance_ride', { p_ride_id: ride.id, p_status: 'arrived' })
+      : ride.status === 'arrived' ? await sb.rpc('start_trip', { p_ride_id: ride.id, p_cash_received: null })
+      : await sb.rpc('finish_delivery', { p_ride: ride.id, p_id_checked: idOk });
+    setBusy(false);
+    if (res.error) return toast(errorText(res.error), true);
+    const r = res.data as TripRide & { driver_earnings: number };
+    if (r.status === 'completed') { toast(`Delivered: you earned ${money2(r.driver_earnings)}`); onChange(null); return; }
+    toast(r.status === 'in_progress' ? `On your way to ${first}` : `Tell ${d?.shop ?? 'the shop'} you're here for order #${d?.code ?? ''}`);
+    onChange({ ...ride, ...r });
+  }
+  async function failed(reason: string) {
+    setBusy(true);
+    const { data, error } = await supabase().rpc('delivery_failed', { p_ride: ride.id, p_reason: reason });
+    setBusy(false); setFailing(false);
+    if (error) return toast(errorText(error), true);
+    toast(`Take the drinks back to ${d?.shop ?? 'the shop'}. You still earned ${money2((data as { driver_earnings: number }).driver_earnings)}`);
+    onChange(null);
+  }
+  return (
+    <>
+      <span className={`pill ${going ? 'green' : 'blue'}`}><span className="dot" />{ride.status === 'accepted' ? `Go to ${ride.pickup_address}` : ride.status === 'arrived' ? 'Collect the order' : `Deliver to ${first}`}</span>
+      <div className="deliv-card">
+        <div className="row between"><b>🍹 Drinks delivery · #{d?.code ?? '…'}</b>{d?.has_alcohol && <span className="age18">ID 18+</span>}</div>
+        <ul className="deliv-items">{(d?.items ?? []).map((i, k) => <li key={k}><b>{i.qty}×</b> {i.name}{i.size ? ` (${i.size})` : ''}</li>)}</ul>
+        {d?.note && <div className="small" style={{ marginTop: 6 }}><b>Note:</b> {d.note}</div>}
+        <div className="pay-panel ok" style={{ marginTop: 10 }}><Icon name="shield" size={20} /><div><b>Paid by card ✓</b><div className="small">Don&apos;t take any money. You earn your usual share of the {money2(Number(ride.est_fare))} delivery fee.</div></div></div>
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <div className="kv"><span>Collect at</span><b>{ride.pickup_address}</b></div>
+        <div className="kv"><span>Deliver to</span><b>{d?.customer ?? ''} · {ride.dropoff_address}</b></div>
+        {d?.phone && <div className="kv"><span>Customer</span><b><a href={`tel:${d.phone}`}>{d.phone}</a></b></div>}
+      </div>
+      {going && d?.has_alcohol && <label className="check18" style={{ marginTop: 12 }}><input type="checkbox" checked={idOk} onChange={(e) => setIdOk(e.target.checked)} />
+        <span><b>I checked {first}&apos;s ID: 18 or older.</b> No ID or under 18? Don&apos;t hand over the alcohol: tap &quot;Couldn&apos;t deliver&quot;.</span></label>}
+      <a className="btn ghost block" style={{ marginTop: 14 }} href={nav} target="_blank" rel="noopener">Navigate to {going ? first : ride.pickup_address}</a>
+      <button className={`btn ${going ? 'green' : 'sun'} block`} style={{ marginTop: 10 }} disabled={busy || (going && !!d?.has_alcohol && !idOk)} onClick={step}>
+        {ride.status === 'accepted' ? `I'm at ${ride.pickup_address}` : ride.status === 'arrived' ? 'Collected · start delivery' : 'Delivered'}</button>
+      {going && <button className="btn ghost block" style={{ marginTop: 10, color: 'var(--red)' }} disabled={busy} onClick={() => setFailing(true)}>Couldn&apos;t deliver</button>}
+      {failing && <div className="overlay" onClick={(e) => e.target === e.currentTarget && setFailing(false)}><div className="menu">
+        <h3>Why couldn&apos;t you deliver?</h3>
+        <p className="small muted">The drinks go back to {ride.pickup_address}. You still earn the delivery.</p>
+        {[d?.has_alcohol ? 'No ID / under 18' : null, 'Nobody at the address', "Customer didn't answer the phone", 'Customer refused the order'].filter(Boolean).map((r) =>
+          <button key={r!} className="btn ghost block" style={{ marginTop: 8 }} onClick={() => failed(r!)}>{r}</button>)}
+        <button className="btn block" style={{ marginTop: 12 }} onClick={() => setFailing(false)}>Back</button>
+      </div></div>}
+    </>
   );
 }

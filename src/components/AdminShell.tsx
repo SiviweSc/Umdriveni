@@ -33,6 +33,7 @@ const GROUPS: Group[] = [
   { id: 'money', label: 'Money', icon: 'wallet', screens: [
     { href: '/admin/finance', label: 'Business finance' },
     { href: '/admin/payments', label: 'Card payments' },
+    { href: '/admin/drinks', label: 'Drinks · The Spot' },
     { href: '/admin/statements', label: 'Driver statements & payments', partner: true, badge: 'proofs' },
     { href: '/admin/earnings', label: 'Partner earnings', partnerLabel: 'My earnings', partner: true },
     { href: '/admin/wallets', label: 'Rider wallets' },

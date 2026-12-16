@@ -17,6 +17,7 @@ import { startRing, stopRing, unlockAudio } from '@/lib/ringtone';
 import type { DriverStatus, Profile, Ride, Vehicle } from '@/lib/database.types';
 import { Icon } from '@/components/Icon';
 import { Mark } from '@/components/Mark';
+import { OrdersTab } from '@/components/go/Orders';
 import { useToast } from '@/components/Toast';
 import { saDate } from '@/lib/statements';
 import { pnl, type FinanceSummary } from '@/lib/finance';
@@ -30,7 +31,7 @@ interface Data {
   rules: Map<string, DayRules>; minTrips: number;
 }
 type DayRules = { driver_id: string; trips_today: number; offers_today: number; missed_today: number; offline_events_today: number; warnings_7d: number };
-type Tab = 'requests' | 'trips' | 'drivers' | 'money';
+type Tab = 'requests' | 'orders' | 'trips' | 'drivers' | 'money';
 const STAGE: Record<string, string> = { accepted: 'Driver on the way', arrived: 'Driver at pickup', in_progress: 'On the trip' };
 const tel = (p?: string | null) => `tel:${String(p || '').replace(/[^\d+]/g, '')}`;
 
@@ -113,6 +114,7 @@ function Console({ me }: { me: Profile }) {
   const [area, setArea] = useState('');
   const [tests, setTests] = useState(false);
   const [picking, setPicking] = useState<Ride | null>(null);
+  const [orderCount, setOrderCount] = useState(0);
   const [alerts, setAlerts] = useState(notificationsOn());
   const [, tick] = useState(0);
   const seen = useRef<Set<string> | null>(null);
@@ -232,6 +234,7 @@ function Console({ me }: { me: Profile }) {
 
       <nav className="go-tabs">
         <button className={tab === 'requests' ? 'on' : ''} onClick={() => setTab('requests')}>Requests{waiting.length ? <i>{waiting.length}</i> : null}</button>
+        <button className={tab === 'orders' ? 'on' : ''} onClick={() => setTab('orders')}>Drinks{orderCount ? <i>{orderCount}</i> : null}</button>
         <button className={tab === 'trips' ? 'on' : ''} onClick={() => setTab('trips')}>On trips</button>
         <button className={tab === 'drivers' ? 'on' : ''} onClick={() => setTab('drivers')}>Drivers</button>
         {me.role === 'admin' && <button className={tab === 'money' ? 'on' : ''} onClick={() => setTab('money')}>Today R</button>}
@@ -239,6 +242,7 @@ function Console({ me }: { me: Profile }) {
 
       <main className="go-list">
         {err && <div className="notice err">{err}</div>}
+        <div style={{ display: tab === 'orders' ? 'block' : 'none' }}><OrdersTab isOwner={me.role === 'admin'} showTest={tests} onCount={setOrderCount} onAssign={(r) => { setPicking(r); }} /></div>
         {tab === 'requests' && <BookedList rides={(data.booked ?? []).filter(inArea)} riders={data.riders} />}
         {tab === 'requests' && (waiting.length ? waiting.map((r) => {
           const rider = r.rider_id ? data.riders.get(r.rider_id) : undefined;
@@ -249,7 +253,7 @@ function Console({ me }: { me: Profile }) {
             <div className="row between"><b className="go-fare">{money(r.est_fare)}</b>
               <span className={`pill ${left <= 3 ? 'red' : 'sun'}`}>{minsAgo(r.requested_at)} min waiting · {left} left</span></div>
             <div className="go-route"><span><i className="dot g" />{r.pickup_address}</span><span><i className="dot" />{r.dropoff_address}</span></div>
-            <div className="tiny muted">{(+r.est_distance_km || 0).toFixed(1)} km · {r.passengers ?? 1} passenger{(r.passengers ?? 1) > 1 ? 's' : ''} · {r.payment_method === 'card' ? 'Card' : 'Cash'}{r.women_only ? ' · Women’s comfort' : ''}{r.is_test ? ' · TEST' : ''}{area ? '' : ` · ${data.regions.find((g) => g.id === r.region)?.name ?? ''}`}</div>
+            <div className="tiny muted">{r.kind === 'delivery' ? '🍹 Drinks delivery · ' : ''}{(+r.est_distance_km || 0).toFixed(1)} km · {r.passengers ?? 1} passenger{(r.passengers ?? 1) > 1 ? 's' : ''} · {r.payment_method === 'card' ? 'Card' : 'Cash'}{r.women_only ? ' · Women’s comfort' : ''}{r.is_test ? ' · TEST' : ''}{area ? '' : ` · ${data.regions.find((g) => g.id === r.region)?.name ?? ''}`}</div>
             <div className="row" style={{ gap: 8, marginTop: 8 }}><span className="grow small"><b>{who}</b>{phone ? ` · ${phone}` : ''}</span>
               {phone && <a className="go-icon" href={tel(phone)} aria-label="Call rider"><Icon name="phone" size={18} /></a>}
               {phone && <a className="go-icon wa" target="_blank" rel="noopener" href={waLink(phone, `Hi ${who.split(' ')[0]}, this is the Umdriveni office about your ride from ${r.pickup_address}.`)} aria-label="WhatsApp rider"><Icon name="chat" size={18} /></a>}</div>

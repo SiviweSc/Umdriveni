@@ -4,6 +4,7 @@
 //   3. the merchant is ours and the amount is the trip's amount   4. the payment is COMPLETE
 // It also records the sender's IP against PayFast's servers in the log. Everything is logged in payfast_itn.
 // v7: saves the card token when the rider asked to keep their card (custom_str2 = "save").
+// v9: drinks orders (m_payment_id "ord-<id>") → record_order_payment().
 // v8: record_card_payment() decides what a payment means (normal, already paid → double payment, paid after switching to cash,
 //     cancelled trip → refund due); money for an unknown trip or with the wrong amount is flagged for the owner in payment_issues.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
@@ -57,6 +58,33 @@ Deno.serve(async (req) => {
       await sb.from("payment_config").upsert({ name: "payfast_test", value: `ok ${d.pf_payment_id} R${d.amount_gross}`, updated_at: new Date().toISOString() });
     }
     await sb.from("payfast_itn").insert({ ...log, valid: true, problem: ipNote });
+    return ok();
+  }
+
+  // drinks order from a partner shop
+  if (String(d.m_payment_id || "").startsWith("ord-")) {
+    const oid = String(d.m_payment_id).slice(4), amt0 = Number(d.amount_gross || 0), pf0 = d.pf_payment_id || null;
+    const { data: o } = await sb.from("orders").select("id,total,rider_id").eq("id", oid).maybeSingle();
+    if (!o) {
+      if (d.payment_status === "COMPLETE") await sb.rpc("log_payment_issue", { p_ride: null, p_kind: "unknown_payment", p_amount: amt0, p_pf: pf0, p_detail: `PayFast payment ${pf0} for order "${oid.slice(0, 40)}", which doesn't exist. Check it on PayFast.` });
+      return fail("order not found");
+    }
+    if (Math.abs(amt0 - Number(o.total)) > 0.01) {
+      if (d.payment_status === "COMPLETE") await sb.rpc("log_payment_issue", { p_ride: null, p_kind: "amount_mismatch", p_amount: amt0, p_pf: pf0, p_detail: `Paid R${amt0.toFixed(2)} for drinks order ${oid.slice(0, 8).toUpperCase()} that costs R${Number(o.total).toFixed(2)}. Not marked paid.` });
+      return fail(`order amount ${d.amount_gross} is not R${Number(o.total).toFixed(2)}`);
+    }
+    let res: string | null = null;
+    if (d.payment_status === "COMPLETE") {
+      const { data, error } = await sb.rpc("record_order_payment", { p_order: o.id, p_amount: amt0, p_pf: pf0 });
+      if (error) {
+        await sb.from("payfast_itn").insert({ ...log, valid: true, problem: `could not record the order payment, PayFast will retry: ${error.message}`.slice(0, 300) });
+        return new Response("retry", { status: 500 });
+      }
+      res = String(data);
+    } else if (d.payment_status === "CANCELLED") {
+      await sb.from("orders").update({ pay_status: "unpaid" }).eq("id", o.id).eq("pay_status", "pending");
+    }
+    await sb.from("payfast_itn").insert({ ...log, valid: true, problem: [res && res !== "paid" ? `order ${res}` : null, ipNote].filter(Boolean).join(" · ") || null });
     return ok();
   }
 

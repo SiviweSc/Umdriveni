@@ -796,3 +796,96 @@ body>div:has(>iframe[src*="payfast"]){z-index:2147483646!important}
 .later-perks{list-style:none;padding:0;margin:14px 0;display:grid;gap:10px}
 .later-perks li{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;color:var(--ink-2)}
 .later-perks svg{flex:none;color:var(--green);margin-top:1px}
+/* v46 drinks from The Spot */
+.shop-card{display:flex;align-items:center;gap:12px;width:100%;margin-top:12px;border:1.5px solid #F0D9B5;background:#FFF7EA;border-radius:18px;padding:12px 14px;text-align:left;font:inherit;cursor:pointer;color:var(--ink)}
+.shop-card .shop-ico{font-size:28px;line-height:1}
+.shop-card .grow{display:flex;flex-direction:column}.shop-card b{font-size:15.5px}.shop-card span span{font-size:12.5px;color:var(--muted)}
+.shop-sheet{max-height:94dvh;display:flex;flex-direction:column;padding-bottom:12px}
+.shop-cats{display:flex;gap:6px;overflow-x:auto;margin:10px 0 0;scrollbar-width:none}.shop-cats::-webkit-scrollbar{display:none}
+.shop-cats button{flex:none;border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.shop-cats button.on{background:var(--green);border-color:var(--green);color:#fff}
+.shop-list{overflow-y:auto;flex:1;min-height:120px;margin-top:4px}
+.shop-item{display:flex;align-items:center;gap:10px;padding:10px 2px;border-bottom:1px solid var(--line)}
+.shop-item .grow{display:flex;flex-direction:column}
+.age18{display:inline-block;margin-left:6px;font-size:10.5px;font-weight:800;color:#8a1f12;background:#FDE2DE;border-radius:6px;padding:1px 5px;vertical-align:2px}
+.qty{display:inline-flex;align-items:center;gap:10px;background:var(--bg);border-radius:999px;padding:3px}
+.qty button{width:32px;height:32px;border-radius:50%;border:none;background:#fff;font-size:18px;font-weight:800;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.1)}
+.qty b{min-width:14px;text-align:center}
+.shop-foot{border-top:1.5px solid var(--line);padding-top:10px;display:flex;flex-direction:column;gap:8px}
+.shop-to{display:flex;gap:8px;align-items:center;color:var(--green-ink)}.shop-to .grow{display:flex;flex-direction:column}
+.shop-sum div{display:flex;justify-content:space-between;font-size:14px;padding:2px 0}.shop-sum .tot{font-size:16px;border-top:1px dashed var(--line);margin-top:4px;padding-top:6px}
+.check18{display:flex;gap:10px;align-items:flex-start;background:#FEF3E2;border-radius:12px;padding:10px;font-size:12.5px;color:#6b3a06}
+.check18 input{width:20px;height:20px;flex:none;margin-top:1px;accent-color:var(--green)}
+.shop-sheet .btn.lg{display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.order-card{background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;margin-bottom:8px}
+.order-card.done{border-color:var(--green-soft);background:#F4F9F5}.order-card.bad{border-color:#F3D19C;background:#FFF9EF}
+.order-driver{display:flex;align-items:center;gap:10px;margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.order-driver .grow{display:flex;flex-direction:column;min-width:0}
+.avatar.sm{width:38px;height:38px;border-radius:50%;background:var(--green);color:#fff;display:grid;place-items:center;font-weight:800;font-size:14px;flex:none}
+.circle.sm{width:36px;height:36px}
+.deliv-card{margin-top:14px;background:#FFF7EA;border:1.5px solid #F0D9B5;border-radius:16px;padding:12px 14px}
+.deliv-items{margin:8px 0 0;padding-left:18px;font-size:14.5px}.deliv-items li{margin:3px 0}
+.shop-cats{flex:none;padding-bottom:2px}
+.drinks-form>label{display:block;font-size:13px;font-weight:700}.drinks-form>label .input{margin-top:4px;width:100%}
+.drinks-form>label.row{display:flex;align-items:center;font-weight:600}
+/* v46.1 shops, Uber Eats style */
+.eats{position:fixed;inset:0;z-index:1900;background:#fff;display:flex;flex-direction:column;animation:fade .18s}
+.eats-top{display:flex;align-items:center;gap:10px;padding:calc(10px + env(safe-area-inset-top)) 14px 6px}
+.eats-to{display:flex;align-items:center;gap:5px;min-width:0;color:var(--ink)}.eats-to b{font-size:14.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.eats-to svg{color:var(--green);flex:none}
+.eats-search{display:flex;align-items:center;gap:10px;margin:8px 14px 4px;padding:0 16px;height:50px;border:1.5px solid var(--line);border-radius:999px;background:#fff;color:var(--muted);box-shadow:0 2px 8px rgba(0,0,0,.05)}
+.eats-search input{flex:1;border:none;outline:none;font:inherit;font-size:16px;background:transparent;color:var(--ink);min-width:0}
+.eats-search button{border:none;background:none;padding:6px;cursor:pointer;color:var(--ink);display:flex}
+.eats-tabs{display:flex;gap:22px;overflow-x:auto;padding:8px 16px 0;border-bottom:1.5px solid var(--line);scrollbar-width:none;flex:none}.eats-tabs::-webkit-scrollbar{display:none}
+.eats-tabs button{flex:none;border:none;background:none;font:inherit;font-size:15px;font-weight:600;color:var(--muted);padding:8px 0 10px;border-bottom:3px solid transparent;margin-bottom:-1.5px;cursor:pointer}
+.eats-tabs button.on{color:var(--ink);border-color:var(--ink)}
+.eats-body{flex:1;overflow-y:auto;padding:0 16px 110px;-webkit-overflow-scrolling:touch}
+.eats-h{font-size:19px;margin:20px 0 10px;display:flex;align-items:center;justify-content:space-between}
+.eats-circles{display:flex;gap:14px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}.eats-circles::-webkit-scrollbar{display:none}
+.eats-circles button{flex:none;display:flex;flex-direction:column;align-items:center;gap:4px;border:none;background:none;font:inherit;cursor:pointer;width:82px;color:var(--ink)}
+.eats-circles b{font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:82px}.eats-circles span{font-size:12px;color:var(--muted)}
+.eats-logo{border-radius:50%;object-fit:cover;border:1.5px solid var(--line);background:#fff;flex:none}
+.eats-logo.ph{display:inline-flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#1F5A43,#2B7357);color:#fff;font-weight:800;border:none}
+.eats-shop{display:block;width:100%;text-align:left;border:none;background:none;font:inherit;color:var(--ink);padding:10px 0;cursor:pointer;border-bottom:1px solid var(--line-2)}
+.eats-shop b{font-size:16px;display:block}.eats-shop.big{border:none;padding:0 0 16px}
+.eats-cover{position:relative;display:flex;align-items:center;justify-content:center;height:150px;border-radius:16px;margin-bottom:10px;background:linear-gradient(135deg,#FFF1D6,#F7D9A8) center/cover;overflow:hidden}
+.eats-cover i{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.45);color:#fff;font-style:normal;font-weight:800}
+.eats-strip{display:flex;gap:12px;overflow-x:auto;scrollbar-width:none;padding-bottom:4px}.eats-strip::-webkit-scrollbar{display:none}.eats-strip .eats-item{flex:none;width:150px}
+.eats-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px 14px}
+.eats-item{min-width:0}
+.eats-pic{position:relative;aspect-ratio:1/1;border-radius:14px;background:#F6F6F4;display:flex;align-items:center;justify-content:center;overflow:hidden}
+.eats-pic img{width:100%;height:100%;object-fit:contain;padding:8px}.eats-pic>span[aria-hidden]{font-size:52px}
+.eats-add{position:absolute;right:8px;bottom:8px;width:40px;height:40px;border-radius:50%;border:none;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.18);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--ink)}
+.eats-qty{position:absolute;right:8px;bottom:8px;display:flex;align-items:center;gap:6px;background:#fff;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.18);padding:3px}
+.eats-qty button{width:32px;height:32px;border-radius:50%;border:none;background:var(--bg);font-size:18px;font-weight:800;cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--ink)}.eats-qty b{min-width:14px;text-align:center}
+.eats-price{font-weight:800;font-size:16px;margin-top:8px;display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}.eats-price.sale{color:#D4351C}.eats-price s{color:var(--muted);font-weight:600;font-size:13px}
+.eats-off{display:inline-block;background:#D4351C;color:#fff;font-size:11.5px;font-weight:800;border-radius:5px;padding:2px 6px;margin-top:3px}
+.eats-name{font-size:14px;line-height:1.3;margin-top:3px}
+.eats-green{background:var(--green);padding:calc(12px + env(safe-area-inset-top)) 2px 12px;flex:none}.eats-green .eats-search{margin:0 12px;border:none;color:var(--ink)}
+.eats-hero{display:flex;gap:12px;align-items:center;margin-top:16px}.eats-hero h2{margin:0;font-size:21px}
+.eats-chips{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin-top:14px;padding-bottom:2px}.eats-chips::-webkit-scrollbar{display:none}
+.eats-chips>button,.eats-sort{flex:none;display:inline-flex;align-items:center;gap:6px;border:none;background:#F1F1EF;border-radius:999px;padding:9px 14px;font:inherit;font-size:14px;font-weight:600;cursor:pointer;color:var(--ink)}
+.eats-chips>button.on{background:var(--ink);color:#fff}
+.eats-sort select{border:none;background:none;font:inherit;font-weight:700;color:var(--ink);outline:none}
+.eats-bar{position:fixed;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:1950;display:flex;align-items:center;gap:12px;background:var(--ink);color:#fff;border:none;border-radius:999px;padding:15px 20px;font:inherit;font-size:16px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:560px;margin:0 auto}
+.eats-n{background:#fff;color:var(--ink);border-radius:50%;width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;font-weight:800;font-size:13px}
+.eats-bar .grow{text-align:left}
+.basket-pic{width:44px;height:44px;border-radius:10px;background:#F6F6F4;display:inline-flex;align-items:center;justify-content:center;font-size:24px;flex:none;overflow:hidden}.basket-pic img{width:100%;height:100%;object-fit:contain}
+@media (min-width:700px){.eats-grid{grid-template-columns:repeat(4,1fr)}.eats-body,.eats-top,.eats-tabs{padding-left:max(16px,calc(50% - 440px));padding-right:max(16px,calc(50% - 440px))}}
+.drink-pic{width:96px;height:96px;border-radius:14px;border:1.5px dashed var(--line);background:#FAFAF8;display:flex;align-items:center;justify-content:center;cursor:pointer;overflow:hidden;font-size:12px;color:var(--muted);text-align:center}
+.drink-pic img{width:100%;height:100%;object-fit:contain}.drink-pic.round{border-radius:50%}.drink-pic.round img{object-fit:cover}.drink-pic.wide{width:200px}.drink-pic.wide img{object-fit:cover}
+.drink-thumb{width:34px;height:34px;border-radius:8px;object-fit:contain;background:#F6F6F4;display:inline-block;flex:none}
+.eats-pic img,.basket-pic img,.drink-thumb{mix-blend-mode:multiply}
+.promo-wrap{align-items:center;padding:16px}
+.promo{position:relative;background:var(--card);width:100%;max-width:400px;border-radius:26px;overflow:hidden;animation:up .35s cubic-bezier(.2,.8,.2,1);max-height:92vh;overflow-y:auto}
+.promo-x{position:absolute;top:12px;right:12px;z-index:2}
+.promo-hero{position:relative;height:200px;background:radial-gradient(120% 90% at 50% 100%,#2B7357 0%,#1F5A43 55%,#163F30 100%);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.promo-tag{position:absolute;top:16px;left:16px;background:#F5C342;color:#1b1b1b;font-weight:800;font-size:12.5px;border-radius:999px;padding:5px 11px;letter-spacing:.02em}
+.promo-fan{position:relative;width:260px;height:170px}
+.promo-fan img{position:absolute;bottom:-6px;left:50%;width:108px;height:150px;object-fit:contain;background:#fff;border-radius:16px;padding:6px;box-shadow:0 8px 20px rgba(0,0,0,.28);transform:translateX(calc(-50% + var(--i) * 52px)) rotate(calc(var(--i) * 7deg));transform-origin:50% 100%;animation:fanIn .6s cubic-bezier(.2,.8,.2,1) both}
+.promo-fan img:nth-child(2){animation-delay:.06s}.promo-fan img:nth-child(3){animation-delay:.12s}.promo-fan img:nth-child(4){animation-delay:.18s}
+@keyframes fanIn{from{opacity:0;transform:translateX(-50%) translateY(40px) rotate(0)}}
+.promo-logo{position:absolute;right:16px;bottom:14px;width:54px;height:54px;border-radius:50%;border:2px solid #fff;box-shadow:0 4px 12px rgba(0,0,0,.3)}
+.promo-body{padding:18px 20px 20px}.promo-body h2{margin:0 0 6px;font-size:23px}.promo-body p{margin:0 0 12px;color:var(--muted);font-size:15px;line-height:1.45}
+.promo-body ul{list-style:none;padding:0;margin:0 0 16px;display:grid;gap:8px}.promo-body li{display:flex;gap:9px;align-items:center;font-size:14.5px;font-weight:600}.promo-body li svg{color:var(--green);flex:none}
+.promo-fan img{mix-blend-mode:normal}
+.promo-x{background:#fff!important;color:var(--ink)!important}

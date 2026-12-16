@@ -51,14 +51,14 @@ export function Home() {
     if (p.role === 'admin' || p.role === 'partner') {
       if (pp.get('view') === 'rider' || pp.get('next') === 'ride') return location.replace('/ride');
       // the office booking a trip as a rider, back from PayFast's page: straight to the trip
-      if (pp.get('ride') && pp.get('pay') && !(pp.get('pay') ?? '').startsWith('test-')) return location.replace(`/ride${forwardParams(pp, ['pay', 'ride'])}`);
+      if ((pp.get('ride') || pp.get('order')) && pp.get('pay') && !(pp.get('pay') ?? '').startsWith('test-')) return location.replace(`/ride${forwardParams(pp, ['pay', 'ride', 'order'])}`);
       if ((pp.get('pay') ?? '').startsWith('test-')) return location.replace(`/admin/settings${forwardParams(pp, ['pay'])}`);
       return location.replace(pp.get('alerts') || pp.get('admin') === 'requests' ? '/admin/requests' : '/admin');
     }
     // riders: terms, then an (optional) photo, then the app
     if (p.terms_version !== TERMS_VERSION) return setView({ k: 'terms' });
     if (!p.avatar_url && !stored(`umd_photo_skip_${p.id}`)) return setView({ k: 'photo', profile: p });
-    location.replace(`/ride${forwardParams(pp, ['pay', 'ride', 'invite', 'profile', 'zk'])}`);
+    location.replace(`/ride${forwardParams(pp, ['pay', 'ride', 'order', 'invite', 'profile', 'zk'])}`);
   }, [sb]);
 
   useEffect(() => {

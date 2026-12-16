@@ -39,7 +39,7 @@ export function OfferSheet({ ride, me, busy, onAccept, onPass }: {
         <div className="offer-top">
           <div className="offer-ring" style={{ ['--p' as string]: pct }}><span>{mmss}</span><small>{left >= 60 ? "min" : "sec"}</small></div>
           <div className="grow">
-            <div className="tiny" style={{ fontWeight: 800, color: 'var(--green)', letterSpacing: '.04em' }}>TRIP FOR YOU</div>
+            <div className="tiny" style={{ fontWeight: 800, color: 'var(--green)', letterSpacing: '.04em' }}>{(ride as { kind?: string }).kind === 'delivery' ? '🍹 DELIVERY FOR YOU' : 'TRIP FOR YOU'}</div>
             <div className="offer-fare">{money(ride.est_fare)}</div>
             <div className="small muted">{away != null ? `${away < 1 ? `${Math.round(away * 1000)} m` : `${away.toFixed(1)} km`} to the pickup · ` : ''}{Number(ride.est_distance_km).toFixed(1)} km trip · {ride.payment_method === 'card' ? 'card' : 'cash'}</div>
           </div>
@@ -48,7 +48,7 @@ export function OfferSheet({ ride, me, busy, onAccept, onPass }: {
           <div><span className="dot g" />{ride.pickup_address}</div>
           <div><span className="dot b" />{ride.dropoff_address}</div>
         </div>
-        <div className="tiny muted" style={{ margin: '0 2px 14px' }}>{ride.passengers || 1} passenger{(ride.passengers || 1) > 1 ? 's' : ''}{ride.for_name ? ` · for ${ride.for_name}` : ''}</div>
+        <div className="tiny muted" style={{ margin: '0 2px 14px' }}>{(ride as { kind?: string }).kind === 'delivery' ? 'Collect a paid drinks order and deliver it. Already paid by card.' : <>{ride.passengers || 1} passenger{(ride.passengers || 1) > 1 ? 's' : ''}{ride.for_name ? ` · for ${ride.for_name}` : ''}</>}</div>
         {!passing ? <>
           <button className="btn sun block big" disabled={busy || left <= 0} onClick={onAccept}>{busy ? 'Accepting…' : 'Accept trip'}</button>
           <button className="btn ghost block" style={{ marginTop: 10 }} disabled={busy} onClick={() => setPassing(true)}>Pass to another driver</button>

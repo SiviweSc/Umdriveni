@@ -94,6 +94,8 @@ export interface Ride {
   region: string | null;
   status: RideStatus;
   scheduled_for?: string | null;
+  kind?: 'ride' | 'delivery';
+  order_id?: string | null;
   payment_method: 'cash' | 'card';
   pickup_address: string;
   dropoff_address: string;

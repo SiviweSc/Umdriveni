@@ -9,6 +9,7 @@
 // Secrets: PAYFAST_MERCHANT_ID, PAYFAST_MERCHANT_KEY, PAYFAST_PASSPHRASE (required for saved cards), PAYFAST_MODE=sandbox to test.
 // v6: the buyer email comes from Supabase Auth (profiles.email is masked for riders and drivers since v40).
 // v7: saved cards (PayFast tokenization + ad hoc charges), card attempts logged in pay_attempts.
+// v9: drinks orders: { action: "order_checkout", order_id } → PayFast page (m_payment_id "ord-<id>"), { action: "order_verify", order_id }.
 // v8: the app pays on PayFast's own page (the in-app window hung on iPhones); saving is offered only while PayFast accepts it.
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -114,6 +115,33 @@ Deno.serve(async (req) => {
       mpid: `test-${crypto.randomUUID()}`, amount: 5, item: "Umdriveni test payment", desc: c.sandbox ? "Sandbox test: no real money moves" : "R5 live test payment",
       returnUrl: `${origin}/?pay=test-success`, cancelUrl: `${origin}/?pay=test-cancelled`, email: "", rider: uid,
     }));
+  }
+
+  // drinks orders from partner shops: card only, on PayFast's own page
+  if (b.action === "order_checkout" || b.action === "order_verify") {
+    const { data: o } = await sb.from("orders").select("*").eq("id", b.order_id).maybeSingle();
+    if (!o) return out({ error: "Order not found." }, 404);
+    if (o.rider_id !== uid && !isOffice) return out({ error: "Not your order." }, 403);
+    if (b.action === "order_verify") return out({ pay_status: o.pay_status, status: o.status, paid_amount: o.paid_amount });
+    if (o.pay_status === "paid") return out({ paid: true, already: true });
+    if (o.status !== "awaiting_payment") return out({ error: "This order can't be paid now." }, 400);
+    if (o.is_test) {
+      await sb.rpc("record_order_payment", { p_order: o.id, p_amount: Number(o.total), p_pf: "TEST" });
+      await log(null, uid, "order:test-paid", o.id);
+      return out({ test_paid: true, paid: true, amount: Number(o.total) });
+    }
+    if (prov !== "payfast" || !c.configured || (c.sandbox && !isAdmin)) return out({ error: "Card payments are switched off right now. Please try again later." }, 503);
+    const origin = appOrigin(req);
+    const [first, ...rest] = String(me?.full_name || "").trim().split(/\s+/);
+    const code = String(o.id).slice(0, 8).toUpperCase();
+    await sb.from("orders").update({ pay_status: "pending" }).eq("id", o.id).neq("pay_status", "paid");
+    await log(null, uid, "order:redirect", `${o.id} R${o.total}`);
+    return out({ ...(await buildCheckout({
+      mpid: `ord-${o.id}`, amount: Number(o.total), item: `Umdriveni drinks order ${code}`,
+      desc: `${(o.items as { qty: number; name: string }[]).map((i) => `${i.qty}x ${i.name}`).join(", ")} + delivery`.slice(0, 255),
+      returnUrl: `${origin}/?pay=success&order=${o.id}`, cancelUrl: `${origin}/?pay=cancelled&order=${o.id}`,
+      email: u.user.email || "", first, last: rest.join(" "), rider: uid,
+    })), amount: Number(o.total) });
   }
 
   const { data: ride } = await sb.from("rides").select("*").eq("id", b.ride_id).maybeSingle();

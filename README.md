@@ -491,6 +491,38 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - **Book for later**: "When? Now / Later" on the booking screen (today + 6 days, every 15 min from 05:00 to 22:45, at least 30 min ahead; max 3 booked rides, none within 30 min of each other). `request_ride(..., p_scheduled_for)` saves status `scheduled` with `scheduled_for` and the fixed price; no driver or office alerts yet (`rides_notify` now uses the inserted status). `private.release_scheduled()` (cron every minute) turns rides due within 15 min into normal requests (`requested_at = now()`, dispatch starts, office alerted, rider told "Finding your driver for your 07:30 ride"); the open app switches to the trip. Riders see "Booked for later" on the home screen with Cancel (free; wallet money returned by the existing trigger). The dispatch console (/go → Requests) lists booked rides.
 - **Driver ratings**: `ride_party` now returns `driver_rating`, `driver_ratings`, `driver_trips` (completed real trips; ratings riders gave). The rider's driver card shows the stars, e.g. ★★★★★ 4.8 (23) · 61 trips, or "New driver" until 3 ratings.
 
+## v46.3 — December drinks pop-up
+- Shown once per phone (until 31 Jan 2027) on the rider home screen when The Spot has drinks: "Order drinks" opens the shop, "Maybe later" closes it. Carries the 18+ and drink-responsibly line.
+
+## v46.2.3 — All 22 drinks have photos; Tequila Sunrise and Extreme are R30 (R31.50 to customers). Placeholder drawings removed.
+
+## v46.2.2 — 10 more drink photos (Savanna ×2, Breezer ×2, Bernini Classic, Flying Fish, Corona, Sol, Stella, Ice Tropez)
+
+## v46.2.1 — Real drink photos
+- Photos supplied by the owner for Castle Lite, Heineken, Windhoek, Black Label, Castle Milk Stout, Brutal Fruit, Chillers Punch Ice and Extreme (`public/shops/items/*.jpg`); white backgrounds blend into the card.
+
+## v46.2 — The Spot menu + R1.50 markup
+- 22 drinks loaded (Beer, Ciders & coolers, Wine). Customer price = The Spot's price + R1.50.
+- `shop_items.shop_price` keeps The Spot's own price; `orders.shop_total` is what's owed to them. The WhatsApp message to The Spot shows their prices, and Admin → Drinks shows the markup and the amount owed separately.
+- Drink pictures are generic can/bottle drawings in `public/shops/items/` (no brand artwork). Swap any of them for a real photo in Admin → Drinks.
+
+## v46.1.1 — The Spot logo
+- The Spot's logo and cover live in `public/shops/` and show on the home card, "Shops near you", the shop card and the shop page.
+
+## v46.1 — Shops like Uber Eats
+- The drinks card opens a full shopping screen: "Deliver to", a search bar (drinks and shops), category tabs, "Shops near you" (round logos with minutes), shop cards with cover picture, delivery fee and time, "On special" and a row per category.
+- Each shop has its own page: search the shop, Deals and Sort by, sections per category in a 2-column grid with photo, price (red with the old price and "% off" when on special), 18+ tag and a round + button that turns into − 1 +.
+- One basket (one shop at a time) with a "View basket" bar; the basket sheet has the delivery fee, 18+ tick and card payment as before.
+- Admin → Drinks: item photos, "was price" for specials, shop logo, cover picture, short line and preparation minutes. Pictures go to storage under `shop/`.
+- The Spot's WhatsApp is set (076 356 3162), so "Send to the shop" opens their chat directly.
+
+## v46.0 — Drinks from The Spot (card only, delivered by our drivers)
+- **Riders:** a "Drinks from The Spot" card on the home screen opens the menu (by category), cart, delivery fee (priced like a ride from The Spot to the rider) and total. Alcohol needs an 18+ tick. Payment is card only on PayFast; the order tracker shows every step and the driver.
+- **Office (/go → Drinks):** paid orders ring. "Send to the shop" opens WhatsApp with the order written out (to The Spot's number once it's set), "Ready · get a driver" creates the delivery trip and sends it to drivers (or assign one). Cancel refunds to the wallet or on PayFast.
+- **Drivers:** "🍹 Delivery for you" offers; the trip screen lists the items, says it's already paid (take no money), "I'm at The Spot" → "Collected · start delivery" → ID check for alcohol → "Delivered". "Couldn't deliver" (no ID, nobody home…) returns the drinks; the driver still earns the delivery.
+- **Admin → Money → Drinks · The Spot:** WhatsApp number, hours, pause switch, commission %, the menu (add / edit / hide) and what's owed to The Spot for the last 31 days.
+- Database: `shops`, `shop_items`, `orders`; `rides.kind` ('ride' | 'delivery') and `rides.order_id`; PayFast `ord-` payments.
+
 ## v45.10 — "Later" like the big apps
 - A **Later** button beside "Where to?" (and a "Plan ahead? Reserve a ride" card on the home screen) opens **"When do you want to be picked up?"**: day chips, 15-minute time buttons, the chosen time in big type, and what booking ahead gives you (price locked, driver found 15 minutes before, free to cancel until a driver accepts). "I need a ride now" switches back.
 - With a time set the sheet says **Reserve a trip**, the Later button shows the time, the booking screen shows "Pickup Tomorrow 07:30 · Change", and the slider reads "Slide to reserve · R53". Replaces the Now/Later switch from v45.9.

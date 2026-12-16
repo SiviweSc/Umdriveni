@@ -20,6 +20,8 @@ import { RideView, type ChangeTx, type Party, NoDrivers, type Supply } from './R
 import { HelpCentre } from './HelpCentre';
 import { InviteSheet, loadPromos, PosterPopup, ProfileSheet, RiderMenu, TripsSheet, WalletSheet, ZiKipani } from './Extras';
 import { SosButton, SosSheet } from '@/components/Sos';
+import { ACTIVE_ORDER, DrinksPromo, Eats, OrderTracker, ShopCard, useShop, type Order } from './Shop';
+import { callFn } from '@/lib/api';
 
 type Which = 'pickup' | 'dropoff';
 const WORD: Record<Which, string> = { pickup: 'pickup', dropoff: 'destination' };
@@ -58,6 +60,10 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const [laterTime, setLaterTime] = useState('');
   const [booked, setBooked] = useState<Ride[]>([]);
   const [laterOpen, setLaterOpen] = useState(false);
+  // drinks from The Spot
+  const { shops, count: shopItems } = useShop();
+  const [shopOpen, setShopOpen] = useState(false);
+  const [orders, setOrders] = useState<Order[]>([]);
   // ---------- money
   const [wallet, setWallet] = useState({ balance: 0, pending: 0 });
   const [useWallet, setUseWallet] = useState(true);
@@ -116,6 +122,27 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     const { data } = await sb.from('rides').select('*').eq('rider_id', profile.id).eq('status', 'scheduled').order('scheduled_for').limit(5);
     setBooked((data as Ride[]) ?? []);
   }, [sb, profile.id]);
+  const loadOrders = useCallback(async () => {
+    const since = new Date(Date.now() - 12 * 3600e3).toISOString();
+    const { data } = await sb.from('orders').select('*').eq('rider_id', profile.id).gte('created_at', since).order('created_at', { ascending: false }).limit(5);
+    const recent = Date.now() - 3 * 3600e3;
+    setOrders(((data as Order[]) ?? []).filter((o) => ACTIVE_ORDER.includes(o.status) || (o.pay_status === 'paid' && ['delivered', 'returned', 'cancelled'].includes(o.status) && +new Date(o.delivered_at ?? o.created_at) > recent)));
+  }, [sb, profile.id]);
+  useEffect(() => {
+    loadOrders();
+    const live = orders.some((o) => ACTIVE_ORDER.includes(o.status));
+    if (!live) return;
+    const iv = setInterval(loadOrders, 15000);
+    return () => clearInterval(iv);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadOrders, orders.map((o) => o.status).join()]);
+  async function cancelOrder(o: Order) {
+    if (!confirm('Cancel your drinks order? The money goes into your Umdriveni wallet.')) return;
+    const { error } = await sb.rpc('cancel_order', { p_order: o.id, p_reason: 'Cancelled by the customer', p_to_wallet: true });
+    if (error) return toast(errorText(error), true);
+    toast('Order cancelled. The money is in your wallet.'); loadOrders(); loadWallet();
+  }
+
   // a booked ride is released to drivers 15 minutes before: open it as soon as that happens
   useEffect(() => {
     loadBooked();
@@ -123,7 +150,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     const iv = setInterval(async () => {
       const soon = booked.some((b) => +new Date(b.scheduled_for!) - Date.now() < 20 * 60000);
       if (!soon) return;
-      const { data: act } = await sb.from('rides').select('*').eq('rider_id', profile.id).in('status', [...ACTIVE]).order('requested_at', { ascending: false }).limit(1);
+      const { data: act } = await sb.from('rides').select('*').eq('rider_id', profile.id).eq('kind', 'ride').in('status', [...ACTIVE]).order('requested_at', { ascending: false }).limit(1);
       if (act?.[0]) { openRide(act[0] as Ride); loadBooked(); }
     }, 30000);
     return () => clearInterval(iv);
@@ -133,7 +160,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   // first load: active ride, wallet, rewards, card gateway
   useEffect(() => {
     (async () => {
-      const { data: act } = await sb.from('rides').select('*').eq('rider_id', profile.id).in('status', [...ACTIVE]).order('requested_at', { ascending: false }).limit(1);
+      const { data: act } = await sb.from('rides').select('*').eq('rider_id', profile.id).eq('kind', 'ride').in('status', [...ACTIVE]).order('requested_at', { ascending: false }).limit(1);
       if (act?.[0]) openRide(act[0] as Ride);
     })();
     loadWallet(); loadRewards(); loadChanges(); refreshPush();
@@ -147,7 +174,18 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     else if (pp.get('zk')) setSheet('zk');
     loadPromos().then(setPromos).catch(() => {});
     // back from a card gateway's own page (Yoco, or PayFast without the in-app window)
-    const payRide = pp.get('ride'), payRes = pp.get('pay');
+    const payRide = pp.get('ride'), payRes = pp.get('pay'), payOrder = pp.get('order');
+    if (payOrder && payRes) (async () => {
+      // back from PayFast with a drinks order: PayFast confirms with us a few seconds later
+      const check = () => callFn<{ pay_status?: string }>('payfast', { action: 'order_verify', order_id: payOrder }).catch(() => ({ pay_status: undefined }));
+      let v = await check();
+      if (v.pay_status !== 'paid' && payRes === 'success') {
+        toast('Payment is being confirmed…');
+        for (let i = 0; i < 20 && v.pay_status !== 'paid'; i++) { await new Promise((ok) => setTimeout(ok, 3000)); v = await check(); }
+      }
+      toast(v.pay_status === 'paid' ? 'Paid! We\'re sending your order to The Spot.' : payRes === 'success' ? 'PayFast is still confirming your payment. Your order shows here as soon as it arrives.' : 'Payment not completed. Your order wasn\'t placed.', v.pay_status !== 'paid' && payRes !== 'success');
+      loadOrders();
+    })();
     if (payRide && payRes) cardGateway().then(async (c) => {
       let v = await verifyPayment(payRide, c.fn);
       if (v.pay_status !== 'paid' && payRes === 'success') {
@@ -517,6 +555,8 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
         <span className="grow"><b>Plan ahead?</b><span>Book your ride for later and lock in today&apos;s price.</span><span className="plan-btn">Reserve a ride</span></span>
         <PlanArt />
       </button>}
+      {!ready && orders.length > 0 && <div style={{ marginTop: 12 }}><OrderTracker orders={orders} onCancel={cancelOrder} /></div>}
+      {!ready && shops.length > 0 && shopItems > 0 && <ShopCard shops={shops} onOpen={() => setShopOpen(true)} />}
       {!ready && booked.length > 0 && <div className="booked">
         <div className="ss-h" style={{ padding: '14px 4px 6px' }}>Booked for later</div>
         {booked.map((b) => <div key={b.id} className="booked-row">
@@ -591,6 +631,9 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   return (
     <div className="shell">
       {laterSheet}
+      {!ready && !shopOpen && shopItems > 0 && <DrinksPromo shops={shops} onOrder={() => setShopOpen(true)} />}
+      {shopOpen && <Eats at={pickup ? { lat: pickup.lat, lng: pickup.lng, name: pickup.name } : null} onClose={() => setShopOpen(false)}
+        onPaid={() => { setShopOpen(false); toast('Order placed'); loadOrders(); }} />}
       <div className="float-top">
         <button className="circle" aria-label="Menu" onClick={() => setSheet('menu')}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h16" /></svg></button>
         <div className="title-chip">Book a ride</div>
