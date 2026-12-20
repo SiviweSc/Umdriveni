@@ -1,10 +1,13 @@
 'use client';
+import { track } from '@/lib/track';
+import { NightRuleBanner, NightRulePopup, useNightStatus } from './NightRule';
+import { waitRuleOf } from '@/lib/wait';
 import { Icon, iconSvg, type IconName } from '@/components/Icon';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
 import { errorText, supabase } from '@/lib/supabase';
 import { enableNotifications, notificationsOn, pushSupported, refreshPush, signOutEverywhere } from '@/lib/session';
-import { distKm, regionOf, STATUS_LABEL, ACTIVE } from '@/lib/util';
+import { distKm, fareAt, regionOf, STATUS_LABEL, ACTIVE } from '@/lib/util';
 import { money, money2 } from '@/lib/money';
 import type { Promo, Region, Ride, Settings } from '@/lib/database.types';
 import { cleanCode, discountFor, type Quote, type Rewards, type Spot } from '@/lib/rider';
@@ -40,11 +43,17 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   // ---------- booking
   const [pickup, setPickup] = useState<Spot | null>(null);
   const [dropoff, setDropoff] = useState<Spot | null>(null);
-  const [quote, setQuote] = useState<Quote | null>(null);
+  const [baseQuote, setQuote] = useState<Quote | null>(null);
   const [note, setNote] = useState('');
   const [pax, setPax] = useState(1);
   const [women, setWomen] = useState(!!initialProfile.women_comfort);
   const [pay, setPay] = useState<'cash' | 'card'>('cash');
+  // waiting fees put on the rider's account on an earlier card trip: paid in cash with the next ride
+  const [dues, setDues] = useState<{ amount: number; trip_on: string }[]>([]);
+  const owed = dues.reduce((a, d) => a + Number(d.amount), 0);
+  const loadDues = () => { supabase().rpc('my_dues').then(({ data }) => setDues(((data as { amount: number; trip_on: string }[] | null) ?? []))); };
+  useEffect(loadDues, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (owed > 0 && pay === 'card') setPay('cash'); }, [owed, pay]);
   const [forOther, setForOther] = useState(false);
   const [forName, setForName] = useState(''), [forPhone, setForPhone] = useState('');
   const [gps, setGps] = useState<'idle' | 'busy' | 'error'>('idle'), [gpsMsg, setGpsMsg] = useState('');
@@ -63,6 +72,8 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   // drinks from The Spot
   const { shops, count: shopItems } = useShop();
   const [shopOpen, setShopOpen] = useState(false);
+  const night = useNightStatus();
+  const [nightDone, setNightDone] = useState(false);
   const [orders, setOrders] = useState<Order[]>([]);
   // ---------- money
   const [wallet, setWallet] = useState({ balance: 0, pending: 0 });
@@ -76,6 +87,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const loadCards = useCallback(() => { cardGateway().then(setCards).catch(() => {}); }, []);
   // ---------- the ride
   const [ride, setRide] = useState<Ride | null>(null);
+  useEffect(() => { if (!ride) loadDues(); }, [ride?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const [party, setParty] = useState<Party | null>(null);
   const [changes, setChanges] = useState<ChangeTx[]>([]);
   const [chatFor, setChatFor] = useState<{ ride: Ride; name?: string | null } | null>(null);
@@ -99,6 +111,15 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const [mapReady, setMapReady] = useState(0);
   const live = useRef({ pickup, dropoff, ride, mapPick, search, region });
   live.current = { pickup, dropoff, ride, mapPick, search, region };
+
+  // the price for the pickup time (now, or the booked time): the office's late-hours rate is applied quietly here and in request_ride
+  const [minute, setMinute] = useState(0);
+  useEffect(() => { const t = setInterval(() => setMinute((m) => m + 1), 60000); return () => clearInterval(t); }, []);
+  const quote = useMemo(() => {
+    if (!baseQuote || baseQuote.fixed) return baseQuote;
+    const at = when === 'later' && laterTime ? laterDate(laterDay, laterTime) : new Date();
+    return { ...baseQuote, fare: fareAt(baseQuote.fare, settings, at) };
+  }, [baseQuote, when, laterDay, laterTime, settings, minute]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rewardsLeft = +(rewards?.available ?? 0);
   const discPct = promo ? promo.percent : useReward && rewardsLeft > 0 ? +(rewards?.pct ?? 0) : 0;
@@ -219,6 +240,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       if (g.id !== live.current.region?.id) { setRegion(g); try { localStorage.setItem('umd_region', g.id); } catch { /* ignore */ } }
       if (dr && regionOf(dr, regions)?.id !== g.id) { b = null; setDropoff(null); toast(`Pickup is now in ${g.name}. Choose a destination in ${g.name}.`); }
     } else { b = spot; setDropoff(spot); }
+    track('place_set', { which, name: p.name, town: g.id });
     setQuote(null);
     if (spot.name === 'Finding the name…') {
       const name = await placeLabel(spot, g);
@@ -231,6 +253,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       const cur = live.current;
       if (cur.ride || !cur.pickup || !cur.dropoff || distKm(cur.pickup, a) > 0.01 || distKm(cur.dropoff, b) > 0.01) return; // changed while pricing
       setQuote(q);
+      track('quote', { km: Math.round(q.km * 10) / 10, fare: fareAt(q.fare, settings, new Date()), town: g.id, from: a.name, to: b.name });
     }
   }, [regions, settings, towns, toast]);
 
@@ -409,7 +432,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     setRide(r); setSearch(null); setMapPick(null);
     setPickup({ lat: r.pickup_lat, lng: r.pickup_lng, name: r.pickup_address });
     setDropoff({ lat: r.dropoff_lat, lng: r.dropoff_lng, name: r.dropoff_address });
-    route({ lat: r.pickup_lat, lng: r.pickup_lng }, { lat: r.dropoff_lat, lng: r.dropoff_lng }).then((q) => setQuote({ ...q, approachKm: 0, approachMin: 0, fare: +r.est_fare }));
+    route({ lat: r.pickup_lat, lng: r.pickup_lng }, { lat: r.dropoff_lat, lng: r.dropoff_lng }).then((q) => setQuote({ ...q, approachKm: 0, approachMin: 0, fare: +r.est_fare, fixed: true }));
   }, []);
   const rideId = ride?.id;
   useEffect(() => {
@@ -488,11 +511,13 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     });
     if (error) {
       reset(); const m = errorText(error); toast(m, true);
+      track('book_failed', { msg: m, pay: pay === 'card' && cards.on ? 'card' : 'cash', later: laterAt ? 1 : 0 });
       if (promo && /promo code/i.test(m)) { setPromo(null); forget(PROMO_KEY); }
       if (/profile photo/i.test(m)) location.href = '/?next=ride';
       return;
     }
     const r = data as Ride;
+    track('book', { fare: +r.est_fare, pay: r.payment_method, later: r.status === 'scheduled' ? 1 : 0, town: r.region });
     if (+r.wallet_applied > 0) loadWallet();
     if (r.discount_kind === 'promo') forget(PROMO_KEY);
     setPromo(null); setPromoOpen(false); promoTried.current = true;
@@ -522,7 +547,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const ready = !!(pickup && dropoff);
   let body;
   if (ride) {
-    body = <RideView ride={ride} supply={supply} party={party} profile={profile} pinOn={!!settings.pickup_pin} onProfile={(x) => setProfile((p) => ({ ...p, ...x }))} cards={cards} onCards={loadCards} unread={chat.unread} changes={changes}
+    body = <RideView ride={ride} supply={supply} party={party} profile={profile} pinOn={!!settings.pickup_pin} waitRule={waitRuleOf(settings)} onProfile={(x) => setProfile((p) => ({ ...p, ...x }))} cards={cards} onCards={loadCards} unread={chat.unread} changes={changes}
       onRide={setRide} onChat={() => { chat.clear(); setChatFor({ ride, name: party?.driver_name }); }} onHelp={() => setHelp({ ride })} onDone={resetBooking} onChanges={() => { loadChanges(); loadWallet(); }} />;
     if (ride.status === 'requested' && !notif) body = <>{body}<div className="notify-card" style={{ marginTop: 12 }}><span className="ic"><Icon name="bell" /></span><div className="grow"><b>Turn on notifications</b><div className="small">We&apos;ll tell you the moment a driver accepts, even if you leave the app.</div></div><button className="btn sm" onClick={() => enableNotifications().then(() => setNotif(notificationsOn()))}>Allow</button></div></>;
   } else if (mapPick) {
@@ -556,6 +581,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
         <PlanArt />
       </button>}
       {!ready && orders.length > 0 && <div style={{ marginTop: 12 }}><OrderTracker orders={orders} onCancel={cancelOrder} /></div>}
+      {!ready && <NightRuleBanner s={night} />}
       {!ready && shops.length > 0 && shopItems > 0 && <ShopCard shops={shops} onOpen={() => setShopOpen(true)} />}
       {!ready && booked.length > 0 && <div className="booked">
         <div className="ss-h" style={{ padding: '14px 4px 6px' }}>Booked for later</div>
@@ -601,9 +627,10 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
         )}
         <div style={{ marginTop: 14 }}><div className="small" style={{ fontWeight: 800 }}>Payment method</div>
           <div className="paychips">
-            <button className={pay === 'card' ? 'on' : ''} disabled={!cards.on} onClick={() => setPay('card')}>Card<small>{!cards.on ? 'not available' : cards.card ? 'saved card · 1 tap' : 'pay in app'}</small></button>
+            <button className={pay === 'card' ? 'on' : ''} disabled={!cards.on || owed > 0} onClick={() => setPay('card')}>Card<small>{owed > 0 ? 'pay what you owe first' : !cards.on ? 'not available' : cards.card ? 'saved card · 1 tap' : 'pay in app'}</small></button>
             <button className={pay === 'cash' ? 'on' : ''} onClick={() => setPay('cash')}>Cash<small>pay driver</small></button>
           </div>
+          {owed > 0 && <div className="notice dues-note" style={{ marginTop: 8 }}><b>You owe {money2(owed)} for waiting time</b> on your trip{dues.length > 1 ? 's' : ''} of {dues.map((d) => new Date(d.trip_on + 'T12:00:00Z').toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', timeZone: 'UTC' })).join(', ')}. It&apos;s added to this ride: pay your driver {money2(owed)} extra in cash at pickup. Card payments open again once it&apos;s paid.</div>}
           {pay === 'card' && cards.card && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>Saved card: {cards.card.label}. <button className="link tiny" onClick={async () => { if (!confirm('Remove your saved card?')) return; try { await removeSavedCard(cards.card!.id); loadCards(); toast('Saved card removed'); } catch (e) { toast(errorText(e), true); } }}>Remove</button></p>}
           {wallet.balance > 0 && <label className="wallet-use"><input type="checkbox" checked={useWallet} onChange={(e) => setUseWallet(e.target.checked)} /><span className="grow"><b>Use my Umdriveni wallet</b><span className="tiny muted">{money2(wallet.balance)} available</span></span><b>−{money2(walletUse || Math.min(wallet.balance, quote.fare))}</b></label>}
           {promo ? <div className="wallet-use on"><span className="ic-gift"><Icon name="gift" /></span><span className="grow"><b>Promo {promo.code}</b><span className="tiny muted">{promo.percent}% off this trip{rewardsLeft ? ' · your invite rewards stay for another trip' : ''}</span></span><b>−{money(disc)}</b><button className="link small" style={{ marginLeft: 8 }} onClick={() => { setPromo(null); forget(PROMO_KEY); }}>Remove</button></div>
@@ -613,7 +640,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
             {promoMsg ? <p className="tiny" style={{ color: '#B3261E', margin: '6px 2px 0' }}>{promoMsg}</p> : <p className="tiny muted" style={{ margin: '6px 2px 0' }}>One discount per trip{rewardsLeft && useReward ? '. A promo code replaces your invite reward on this trip' : ''}.</p>}
           </> : <button className="link small" style={{ marginTop: 8 }} onClick={() => { setPromoOpen(true); setPromoMsg(''); setPromoText(stored(PROMO_KEY)); }}>Have a promo code?</button>)}
           <p className="tiny muted" style={{ margin: '8px 2px 0' }}>{walletUse && !due ? `Paid in full from your wallet (${money2(walletUse)}).`
-            : `${walletUse ? `${money2(walletUse)} from your wallet, then ` : ''}${pay === 'card' && cards.on ? (cards.card ? `${money(due)} with your saved card, in one tap once your driver accepts.` : `${money(due)} by card on PayFast's secure page once your driver accepts. You can save your card for next time.`) : `${money(due)} cash to your driver at pickup, before the trip starts. No change? It goes to your Umdriveni wallet.`}`}</p>
+            : `${walletUse ? `${money2(walletUse)} from your wallet, then ` : ''}${pay === 'card' && cards.on ? (cards.card ? `${money(due)} with your saved card, in one tap once your driver accepts.` : `${money(due)} by card on PayFast's secure page once your driver accepts. You can save your card for next time.`) : `${money2(due + owed)} cash to your driver at pickup${owed > 0 ? ` (${money(due)} fare + ${money2(owed)} you owe)` : ''}, before the trip starts. No change? It goes to your Umdriveni wallet.`}`}</p>
         </div>
         {laterAt && <div className="later-sum"><Icon name="calendar" size={20} /><span className="grow"><b>Pickup {laterLabel(laterAt)}</b><span className="tiny muted">We start finding your driver 15 minutes before</span></span>
           <button className="link small" onClick={() => setLaterOpen(true)}>Change</button></div>}
@@ -631,7 +658,8 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   return (
     <div className="shell">
       {laterSheet}
-      {!ready && !shopOpen && shopItems > 0 && <DrinksPromo shops={shops} onOrder={() => setShopOpen(true)} />}
+      {!ready && <NightRulePopup s={night} onClosed={() => setNightDone(true)} />}
+      {!ready && nightDone && !shopOpen && shopItems > 0 && <DrinksPromo shops={shops} onOrder={() => setShopOpen(true)} />}
       {shopOpen && <Eats at={pickup ? { lat: pickup.lat, lng: pickup.lng, name: pickup.name } : null} onClose={() => setShopOpen(false)}
         onPaid={() => { setShopOpen(false); toast('Order placed'); loadOrders(); }} />}
       <div className="float-top">

@@ -44,3 +44,14 @@ describe('what a driver pays over', () => {
     expect(payOverLines({ commission: 10, change: 0, appPaid: 0, discounts: 0 })).toHaveLength(1);
   });
 });
+
+describe('waiting fees paid later', () => {
+  it('pay-over lines still add up to cash kept minus earnings', () => {
+    // driver who collected R10 owed for another driver's wait on a R50 cash trip: cash 60, earnings 37.50 → pays over 22.50
+    const a = payOverLines({ commission: 12.5, change: 0, appPaid: 0, discounts: 0, duesIn: 10 });
+    expect(a.reduce((s, l) => s + (l.sign === '−' ? -l.amount : l.amount), 0)).toBe(22.5);
+    // driver who waited: R60 card trip (earned 45, Umdriveni holds 60) plus 7.50 share of the R10 fee → Umdriveni owes 52.50
+    const b = payOverLines({ commission: 15, change: 0, appPaid: 60, discounts: 0, waitCredits: 7.5 });
+    expect(b.reduce((s, l) => s + (l.sign === '−' ? -l.amount : l.amount), 0)).toBe(-52.5);
+  });
+});

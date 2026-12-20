@@ -1,4 +1,5 @@
 'use client';
+import { clock, freeLeft, waitFee, type WaitRule } from '@/lib/wait';
 import { SafetyCard, ShareTrip, usePickupPin, WomenWait } from './Safety';
 import { Icon } from '@/components/Icon';
 import { useEffect, useRef, useState } from 'react';
@@ -120,8 +121,19 @@ function PaySheet({ due, arrived, cards, busy, onSaved, onCard, onCash, onClose,
   );
 }
 
-export function RideView({ ride, supply = null, party, profile, cards, onCards, unread, changes, pinOn = false, onRide, onChat, onHelp, onDone, onChanges, onProfile }: {
-  ride: Ride; supply?: Supply | null; party: Party | null; profile: Profile; cards: CardGateway; onCards: () => void; unread: number; changes: ChangeTx[]; pinOn?: boolean;
+/** Rider side of the waiting fee: how much free waiting is left once the driver is outside. */
+function WaitClock({ arrivedAt, rule }: { arrivedAt: string | null; rule: WaitRule }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, []);
+  if (!arrivedAt) return null;
+  const left = freeLeft(arrivedAt, rule, now), fee = waitFee(arrivedAt, rule, now);
+  return <div className={`wait-panel ${left > 0 ? '' : 'on'}`}><Icon name="clock" size={20} />
+    <div className="grow"><b>{left > 0 ? `Free waiting: ${clock(left)} left` : `Waiting fee so far: ${money2(fee)}`}</b>
+      <div className="tiny">Your driver is waiting. After {rule.free} free minutes it&apos;s {money2(rule.perMin)} a minute{rule.max ? `, up to ${money(rule.max)}` : ''}, paid in cash to your driver.</div></div></div>;
+}
+
+export function RideView({ ride, supply = null, party, profile, cards, onCards, unread, changes, pinOn = false, waitRule, onRide, onChat, onHelp, onDone, onChanges, onProfile }: {
+  ride: Ride; supply?: Supply | null; party: Party | null; profile: Profile; cards: CardGateway; onCards: () => void; unread: number; changes: ChangeTx[]; pinOn?: boolean; waitRule?: WaitRule;
   onRide: (r: Ride) => void; onChat: () => void; onHelp: () => void; onDone: () => void; onChanges: () => void; onProfile?: (p: Partial<Profile>) => void;
 }) {
   const payFn = cards.fn;
@@ -130,6 +142,8 @@ export function RideView({ ride, supply = null, party, profile, cards, onCards, 
   const pin = usePickupPin(ride.id, pinOn && ['accepted', 'arrived'].includes(ride.status));
   const sb = supabase();
   const r = ride, disc = rideDisc(r), due = rideDue(r), w = +r.wallet_applied || 0;
+  const [owed, setOwed] = useState(0); // waiting fee from an earlier trip, paid in cash with this one
+  useEffect(() => { if (['accepted', 'arrived', 'requested'].includes(r.status)) supabase().rpc('ride_rider_owes', { p_ride: r.id }).then(({ data }) => setOwed(Number(data) || 0)); }, [r.id, r.status]);
   const [cancelling, setCancelling] = useState(false);
   const [payBusy, setPayBusy] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -220,7 +234,7 @@ export function RideView({ ride, supply = null, party, profile, cards, onCards, 
       {cards.card && <button className="link small" style={{ marginTop: 8, display: 'block' }} disabled={payBusy} onClick={() => setPayOpen(true)}>Use a different card</button>}
       {r.pay_status === 'pending' && <button className="btn ghost block" style={{ marginTop: 8 }} onClick={check}>I&apos;ve paid. Check again</button>}
       <button className="link small" style={{ marginTop: 8 }} onClick={toCash}>Card not working? Pay cash instead</button></div>;
-  } else payPanel = <div className={`pay-panel ${r.status === 'arrived' ? 'due' : ''}`}><Icon name="cash" size={22} /><div><b>Have {money(due)} cash ready</b><div className="small">Pay your driver at pickup, before the trip starts. If they don&apos;t have change, the change goes to your Umdriveni wallet.</div>{wl}</div></div>;
+  } else payPanel = <div className={`pay-panel ${r.status === 'arrived' ? 'due' : ''}`}><Icon name="cash" size={22} /><div><b>Have {money2(due + owed)} cash ready</b>{owed > 0 && <div className="tiny">{money(due)} fare + {money2(owed)} you owe for waiting on an earlier trip</div>}<div className="small">Pay your driver at pickup, before the trip starts. If they don&apos;t have change, the change goes to your Umdriveni wallet.</div>{wl}</div></div>;
 
   const share = r.for_name
     ? `Hi ${r.for_name}, I've booked you an Umdriveni ride from ${r.pickup_address} to ${r.dropoff_address}. ${r.payment_method === 'cash' ? `Pay the driver ${money(due)} cash at pickup. ` : 'It is already paid. '}Track your driver live here: ${tripLink(r.share_token)}`
@@ -231,6 +245,7 @@ export function RideView({ ride, supply = null, party, profile, cards, onCards, 
     {r.status === 'requested' && <Searching since={r.requested_at} quiet={!!supply && !supply.online} />}
     {r.status === 'requested' && <NoDrivers supply={supply} />}
     <h2 style={{ marginTop: 10 }}>{r.status === 'requested' ? (supply && !supply.online ? 'Waiting for a driver to come online…' : 'Looking for a nearby car…') : r.status === 'arrived' ? 'Your driver is outside' : r.status === 'in_progress' ? 'Enjoy the ride' : 'Your driver is coming'}</h2>
+    {r.status === 'arrived' && waitRule && waitRule.perMin > 0 && <WaitClock arrivedAt={r.arrived_at ?? null} rule={waitRule} />}
     {party?.driver_name && <SafetyCard r={r} party={party} pin={pin} eta={eta} unread={unread} onChat={onChat} />}
     <WomenWait r={r} />
     <div style={{ marginTop: 16 }}>

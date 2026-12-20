@@ -17,6 +17,10 @@ export interface StatementRow {
   partner_share: number;
   /** cash kept − earnings: positive → the driver hands over to Umdriveni; negative → Umdriveni pays the driver */
   due: number;
+  /** cash collected on these trips for waiting fees riders owed from earlier trips (the driver pays it over) */
+  dues_collected?: number;
+  /** the driver's share of waiting fees riders paid later (comes off what they pay over) */
+  wait_credits?: number;
 }
 export type StatementTotals = Omit<StatementRow, 'driver_id' | 'day'> & { days: number };
 
@@ -37,7 +41,7 @@ export const dayLabel = (s: string, opts: Intl.DateTimeFormatOptions = { weekday
 const n = (v: unknown) => Number(v ?? 0) || 0;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 export function totals(rows: StatementRow[]): StatementTotals {
-  const keys = ['trips', 'fares', 'discounts', 'cash_kept', 'change_credit', 'card_paid', 'wallet_paid', 'earnings', 'commission', 'partner_share', 'due'] as const;
+  const keys = ['trips', 'fares', 'discounts', 'cash_kept', 'change_credit', 'card_paid', 'wallet_paid', 'earnings', 'commission', 'partner_share', 'due', 'dues_collected', 'wait_credits'] as const;
   const t = Object.fromEntries(keys.map((k) => [k, r2(rows.reduce((s, r) => s + n(r[k]), 0))])) as Omit<StatementTotals, 'days'>;
   return { ...t, days: new Set(rows.map((r) => r.day)).size };
 }
@@ -85,18 +89,25 @@ export interface Balance {
   this_week: number;
   /** change the driver kept in cash that Umdriveni put into riders' wallets: the driver pays it over */
   change_kept: number;
+  /** cash this driver collected for other drivers' waiting fees (riders paying what they owed) */
+  dues_collected?: number;
+  /** this driver's share of waiting fees riders paid later */
+  wait_credits?: number;
 }
 
 /**
  * What a driver pays over, line by line. Always adds up to the same total as "cash kept − earnings":
  *   Umdriveni's share + change kept for riders' wallets − paid in the app (Umdriveni has that money) − rider discounts (Umdriveni pays them)
  */
-export function payOverLines(x: { commission: number; change: number; appPaid: number; discounts: number }): { label: string; amount: number; sign: '' | '+' | '−' }[] {
+export function payOverLines(x: { commission: number; change: number; appPaid: number; discounts: number; duesIn?: number; waitCredits?: number }): { label: string; amount: number; sign: '' | '+' | '−' }[] {
+  const duesIn = x.duesIn ?? 0, wc = x.waitCredits ?? 0;
   return [
     { label: 'Umdriveni’s share of the fares', amount: x.commission, sign: '' },
     ...(x.change > 0.004 ? [{ label: 'Change you kept that went into riders’ wallets', amount: x.change, sign: '+' as const }] : []),
     ...(x.appPaid > 0.004 ? [{ label: 'Riders paid in the app (Umdriveni has this money)', amount: x.appPaid, sign: '−' as const }] : []),
     ...(x.discounts > 0.004 ? [{ label: 'Rider discounts (Umdriveni pays these, not you)', amount: x.discounts, sign: '−' as const }] : []),
+    ...(duesIn > 0.004 ? [{ label: 'Cash riders paid for waiting on earlier trips (other drivers’ fees)', amount: duesIn, sign: '+' as const }] : []),
+    ...(wc > 0.004 ? [{ label: 'Your share of waiting fees riders paid later', amount: wc, sign: '−' as const }] : []),
   ];
 }
 export const numBalance = (b: Balance): Balance => ({ ...b, ...Object.fromEntries(Object.entries(b).map(([k, v]) => [k, typeof v === 'string' && /^-?\d+(\.\d+)?$/.test(v) && !/_(on|trip|until|start)$/.test(k) ? Number(v) : v])) });
@@ -154,7 +165,7 @@ export function statementMessage(name: string, title: string, t: StatementTotals
     `Your earnings: ${money2(t.earnings)}`,
     '',
     'What you pay over:',
-    ...payOverLines({ commission: t.commission, change: t.change_credit, appPaid: t.card_paid + t.wallet_paid, discounts: t.discounts }).map((l) => `${l.sign ? l.sign + ' ' : ''}${l.label}: ${money2(l.amount)}`),
+    ...payOverLines({ commission: t.commission, change: t.change_credit, appPaid: t.card_paid + t.wallet_paid, discounts: t.discounts, duesIn: t.dues_collected, waitCredits: t.wait_credits }).map((l) => `${l.sign ? l.sign + ' ' : ''}${l.label}: ${money2(l.amount)}`),
     `= For this period: ${settleText(t.due)}`,
     ...(bal ? ['', 'Your account so far:', `Umdriveni's share from all your trips: ${money2(Math.max(0, bal.due_from_trips))}`,
       `You've paid: ${money2(bal.paid_to_umdriveni)}${bal.paid_to_driver ? ` · Umdriveni paid you ${money2(bal.paid_to_driver)}` : ''}`,

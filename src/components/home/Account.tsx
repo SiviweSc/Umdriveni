@@ -1,4 +1,6 @@
 'use client';
+import { track } from '@/lib/track';
+import { signInAny } from '@/lib/session';
 import { Icon } from '@/components/Icon';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
@@ -68,7 +70,7 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
 
   const forgot = async (form: HTMLFormElement | null) => {
     const email = (form?.elements.namedItem('email') as HTMLInputElement | null)?.value.trim();
-    if (!email) return setMsg({ t: 'Type your email above first.', k: '' });
+    if (!email || !email.includes('@')) return setMsg({ t: 'Type your email above first (not your number), then tap Forgot password.', k: '' });
     const { error } = await supabase().auth.resetPasswordForEmail(email, { redirectTo: `${location.origin}/` });
     setMsg(error ? { t: errorText(error), k: 'err' } : { t: 'Check your email for a link to reset your password.', k: 'ok' });
   };
@@ -80,8 +82,8 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
     try {
       const sb = supabase();
       if (!reg) {
-        const { error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) throw new Error(error.message === 'Invalid login credentials' ? 'Wrong email or password' : error.message);
+        const fail = await signInAny(email, password); // an email, or a verified cellphone number
+        if (fail) throw new Error(fail);
         if (canSaveLogin()) saveLogin(email, password);
       } else {
         const first = (f.first_name ?? '').trim(), last = (f.last_name ?? '').trim();
@@ -93,6 +95,7 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
         await callFn('register', { email, password, full_name, phone: f.phone!.trim(), date_of_birth: f.date_of_birth, website: f.website ?? '',
           ...(who === 'partner' ? { invite_code: (f.invite_code ?? '').trim() } : { ref_code: cleanCode(f.ref_code) }) });
         forget(REF_KEY);
+        track('signup', { who });
         const { error } = await sb.auth.signInWithPassword({ email, password });
         if (error) { setMode('signin'); setMsg({ t: 'Account created! Please sign in.', k: 'ok' }); }
         else if (canSaveLogin()) saveLogin(email, password, full_name);
@@ -118,7 +121,10 @@ export function Auth({ who = 'rider', start = 'register', onBack }: { who?: Who;
           <div className="field"><label htmlFor="db">Date of birth</label><input id="db" className="input" name="date_of_birth" type="date" required max={adultMaxDate(18)} min="1920-01-01" autoComplete="bday" />
             <div className="tiny muted" style={{ marginTop: 4 }}>You must be 18 or older to use Umdriveni.</div></div>
         </>}
-        <div className="field"><label htmlFor="em">Email</label><input id="em" className="input" name="email" type="email" required autoComplete="username" inputMode="email" defaultValue={params.get('email') ?? ''} /></div>
+        {reg || who === 'partner'
+          ? <div className="field"><label htmlFor="em">Email</label><input id="em" className="input" name="email" type="email" required autoComplete="username" inputMode="email" defaultValue={params.get('email') ?? ''} /></div>
+          : <div className="field"><label htmlFor="em">Email or cellphone number</label><input id="em" className="input" name="email" type="text" required autoComplete="username" defaultValue={params.get('email') ?? ''} placeholder="you@email.com or 072 123 4567" />
+            <div className="tiny muted" style={{ marginTop: 4 }}>Your number works once you&apos;ve verified it in the app.</div></div>}
         {reg && who === 'rider' && <div className="field"><label htmlFor="rc">Friend&apos;s invite code <span className="muted">(optional)</span></label>
           <input id="rc" className="input" name="ref_code" maxLength={20} autoComplete="off" style={{ textTransform: 'uppercase', letterSpacing: '.08em' }} defaultValue={ref} placeholder="e.g. THANDOK7QX" />
           {ref && <div className="tiny" style={{ marginTop: 4, color: 'var(--green)', fontWeight: 700 }}><Icon name="gift" size={15} /> You were invited by a friend. They get a discount when you join.</div>}</div>}

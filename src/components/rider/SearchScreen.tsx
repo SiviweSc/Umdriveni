@@ -1,4 +1,5 @@
 'use client';
+import { track } from '@/lib/track';
 import { Icon } from '@/components/Icon';
 import { useEffect, useRef, useState } from 'react';
 import type { Region } from '@/lib/database.types';
@@ -23,6 +24,18 @@ export function SearchScreen({ which, pickup, dropoff, region, regions, freq, fo
   const town = (which === 'dropoff' && pickup ? regionOf(pickup, regions) : null) ?? region;
 
   useEffect(() => { setTimeout(() => input.current?.focus(), 60); }, [which]);
+  // tracking: what was typed, and whether it led to a place (searches that go nowhere show what's missing)
+  const seen = useRef({ q: '', n: -1, picked: false, which, town: town?.id ?? '' });
+  seen.current.q = q.trim(); seen.current.n = results?.length ?? -1; seen.current.which = which; seen.current.town = town?.id ?? '';
+  useEffect(() => () => {
+    const x = seen.current;
+    if (!x.picked && x.q.length >= 2) track('search_abandon', { which: x.which, q: x.q, n: x.n, town: x.town });
+  }, []);
+  const pick = (x: Spot, i: number, how: string) => {
+    seen.current.picked = true;
+    track('search_pick', { which, q: q.trim() || null, name: x.name, rank: i + 1, how, town: town?.id });
+    onPick(x);
+  };
 
   // nothing typed: frequent, recent and popular places
   useEffect(() => {
@@ -64,7 +77,7 @@ export function SearchScreen({ which, pickup, dropoff, region, regions, freq, fo
   const row = (x: Spot, i: number) => {
     const d = from ? distKm(from, x) : null;
     return (
-      <button key={`${x.name}-${i}`} className="pl" onClick={() => onPick(x)}>
+      <button key={`${x.name}-${i}`} className="pl" onClick={() => pick(x, i, q.trim() ? 'search' : 'suggested')}>
         <span className="ic"><Icon name={x.icon || 'pin'} /></span>
         <span className="grow"><b>{x.name}</b>{(x.sub || d != null) && <div className="tiny muted">{x.sub}{x.sub && d != null ? ' · ' : ''}{d != null ? `${distText(d)} away` : ''}</div>}</span>
       </button>

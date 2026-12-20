@@ -1,4 +1,5 @@
 'use client';
+import { trackOpen } from '@/lib/track';
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabase';
 import { autoSignIn, registerServiceWorker, signOutEverywhere } from '@/lib/session';
@@ -6,6 +7,9 @@ import type { Profile, Region, Settings } from '@/lib/database.types';
 import { Mark } from '@/components/Mark';
 import { TERMS_VERSION } from '@/components/driver/Gate';
 import { RiderHome } from './RiderHome';
+import { VerifyPhone } from '@/components/VerifyPhone';
+import { SafetySelfie } from '@/components/SafetySelfie';
+import { phoneVerified } from '@/lib/util';
 
 export type RiderProfile = Profile & { terms_version: string | null };
 type State =
@@ -21,7 +25,7 @@ export function RiderApp() {
   const sb = supabase();
   const [state, setState] = useState<State>({ k: 'loading' });
   const [tick, setTick] = useState(0);
-  useEffect(() => { registerServiceWorker(); }, []);
+  useEffect(() => { registerServiceWorker(); trackOpen('rider'); }, []);
   useEffect(() => {
     const { data } = sb.auth.onAuthStateChange((e) => { if (e === 'SIGNED_OUT') location.replace('/'); });
     return () => data.subscription.unsubscribe();
@@ -59,5 +63,11 @@ export function RiderApp() {
     <div className="auth"><div className="auth-card"><Mark /><p style={{ marginTop: 14, fontWeight: 600 }}>{state.text}</p>
       <div className="row" style={{ gap: 8, marginTop: 14 }}><button className="btn" onClick={() => setTick((t) => t + 1)}>Try again</button><button className="btn ghost" onClick={signOutEverywhere}>Sign out</button></div></div></div>
   );
+  const rp = state.profile;
+  if (state.settings.phone_verify && rp.role !== 'admin' && !phoneVerified(rp)) {
+    const isNew = Date.now() - +new Date(rp.created_at) < 3600e3;
+    return <VerifyPhone phone={rp.phone} name={rp.full_name} isNew={isNew} onDone={() => setTick((t) => t + 1)} />;
+  }
+  if (state.settings.face_required && rp.role === 'rider' && !rp.face_path) return <SafetySelfie uid={rp.id} name={rp.full_name} onDone={() => setTick((t) => t + 1)} />;
   return <RiderHome profile={state.profile} settings={state.settings} regions={state.regions} />;
 }

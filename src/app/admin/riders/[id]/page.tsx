@@ -5,7 +5,8 @@ import { useAdmin } from '@/lib/admin-context';
 import { errorText, supabase } from '@/lib/supabase';
 import { must, useData } from '@/lib/use-data';
 import { money, money2, when } from '@/lib/money';
-import { initials, waLink } from '@/lib/util';
+import { initials, phoneVerified, waLink } from '@/lib/util';
+import { RiderFace } from '@/components/driver/Trip';
 import type { Profile, Referral, Ride } from '@/lib/database.types';
 import { FLAG_LABEL, FeedbackItem, RatingBars, avg } from '@/components/Feedback';
 import { useToast } from '@/components/Toast';
@@ -20,16 +21,18 @@ export default function RiderProfilePage() {
 
   const { data, error, loading, reload } = useData(async () => {
     const sb = supabase();
-    const [p, rides, invited, wallet] = await Promise.all([
+    const [p, rides, invited, wallet, dues] = await Promise.all([
       sb.from('profiles').select('*').eq('id', id).maybeSingle<Profile & { date_of_birth: string | null }>(),
       sb.from('rides').select('*').eq('rider_id', id).order('requested_at', { ascending: false }).limit(1000).returns<Ride[]>(),
       sb.from('referrals').select('*').eq('referrer_id', id).order('created_at', { ascending: false }).returns<Referral[]>(),
       sb.rpc('wallet_balance', { p_user: id }),
+      sb.from('rider_dues').select('id,amount,trip_on,status,collected_at').eq('rider_id', id).order('trip_on', { ascending: false }),
     ]);
     const prof = must(p), list = must(rides), refs = must(invited);
     const ids = [...new Set([...list.map((r) => r.driver_id), ...refs.map((r) => r.friend_id), prof?.referred_by].filter(Boolean))] as string[];
     const { data: people } = ids.length ? await sb.from('profiles').select('id,full_name').in('id', ids) : { data: [] };
     return { p: prof, rides: list, refs, wallet: Number(wallet.data ?? 0),
+      dues: (dues.data ?? []) as { id: string; amount: number; trip_on: string; status: string; collected_at: string | null }[],
       names: new Map((people ?? []).map((x: { id: string; full_name: string }) => [x.id, x.full_name])) };
   }, [id]);
 
@@ -74,6 +77,8 @@ export default function RiderProfilePage() {
               {r0.is_active ? <span className="pill green">Active</span> : <span className="pill red">Suspended</span>}
               {noShows > 0 && <span className="pill amber">{noShows} no-show{noShows > 1 ? 's' : ''}</span>}
               {r0.ref_code && <span className="pill">Invite code {r0.ref_code}</span>}
+              {phoneVerified(r0) ? <span className="pill green">Number verified</span> : <span className="pill amber">Number not verified</span>}
+              {r0.face_path ? <span className="pill green">Safety selfie{r0.face_live ? ' · live check' : ' · no live check'}</span> : <span className="pill amber">No safety selfie</span>}
             </div>
           </div>
           <div className="row wrap" style={{ gap: 6 }}>
@@ -82,6 +87,17 @@ export default function RiderProfilePage() {
           </div>
         </div>
       </div>
+
+      {r0.face_path && <div className="panel" style={{ marginTop: 12 }}><div className="row" style={{ gap: 14, alignItems: 'center' }}>
+        <RiderFace path={r0.face_path} className="rider-face" />
+        <div className="grow small"><b>Safety selfie</b> · taken {r0.face_at ? when(r0.face_at) : ''}{r0.face_live ? ' with the blink check' : ' without the blink check (camera only): check it by eye'}. Only drivers on this rider&apos;s trips and the office see it.</div>
+        <button className="btn sm ghost" onClick={async () => { if (!confirm('Ask this rider to take a new safety selfie? They can\'t book until they do.')) return; const { error: e } = await supabase().rpc('reset_face_photo', { p_rider: r0.id }); if (e) return toast(errorText(e), true); toast('Selfie cleared'); reload(); }}>Ask for a new selfie</button>
+      </div></div>}
+
+      {data.dues.length > 0 && <div className="panel" style={{ marginTop: 12 }}><h3>Waiting fees on their account</h3>
+        {data.dues.map((d) => <div key={d.id} className="kv"><span>Waiting fee · trip {d.trip_on}<div className="tiny muted">{d.status === 'owed' ? 'Not paid yet: added to their next ride (cash)' : d.status === 'collected' ? `Paid ${d.collected_at ? when(d.collected_at) : ''}` : 'Waived by the office'}</div></span>
+          <b>{money2(Number(d.amount))} {d.status === 'owed' && <button className="link small" style={{ marginLeft: 8 }} onClick={async () => { if (!confirm(`Let the rider off this ${money2(Number(d.amount))}? The driver won't get their share.`)) return; const { error: e } = await supabase().rpc('waive_rider_due', { p_id: d.id }); if (e) return toast(errorText(e), true); toast('Waived'); reload(); }}>Waive</button>}</b></div>)}
+      </div>}
 
       <div className="cards">
         <Stat highlight label={`Rating from drivers (${theirRatings.length})`} value={theirRatings.length ? `${avg(theirRatings).toFixed(1)}★` : '—'} />

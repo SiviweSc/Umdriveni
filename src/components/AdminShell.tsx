@@ -40,6 +40,7 @@ const GROUPS: Group[] = [
   ] },
   { id: 'riders', label: 'Riders & marketing', icon: 'users', screens: [
     { href: '/admin/riders', label: 'Riders' },
+    { href: '/admin/insights', label: 'Rider insights' },
     { href: '/admin/team', label: 'Operations team' },
     { href: '/admin/data-requests', label: 'Data deletion requests' },
     { href: '/admin/promo-codes', label: 'Invites & promo codes' },

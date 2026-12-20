@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ageFrom, ctaUrl, distKm, fareExample, licenceState, minsAgo, regionOf, sizeText, waLink } from './util';
+import { ageFrom, ctaUrl, distKm, fareExample, licenceState, minsAgo, regionOf, sizeText, waLink , fareAt } from './util';
 import type { Region } from './database.types';
 
 const REGIONS: Region[] = [
@@ -34,5 +34,32 @@ describe('helpers', () => {
     const s = { base_fare: 20, per_km: 8.5, per_min: 0.75, min_fare: 25, booking_fee: 0 };
     expect(fareExample(s, 0.2, 1)).toBe(25);
     expect(fareExample(s, 3, 7)).toBe(51);
+  });
+});
+
+import { phoneVerified, zaMsisdn } from './util';
+describe('phone verification', () => {
+  it('reads South African cellphone numbers', () => {
+    expect(zaMsisdn('076 356 3162')).toBe('27763563162');
+    expect(zaMsisdn('+27 66 559 8461')).toBe('27665598461');
+    expect(zaMsisdn('021 555 1234')).toBeNull();
+    expect(zaMsisdn('')).toBeNull();
+  });
+  it('is verified only while the number matches', () => {
+    expect(phoneVerified({ phone: '0763563162', phone_verified: '27763563162' })).toBe(true);
+    expect(phoneVerified({ phone: '0763563163', phone_verified: '27763563162' })).toBe(false);
+    expect(phoneVerified({ phone: '0763563162', phone_verified: null })).toBe(false);
+  });
+});
+
+describe('late-hours fares', () => {
+  const s = { night_fare_pct: 30, night_fare_start: 21, night_fare_end: 5 };
+  const sa = (h: number) => new Date(Date.UTC(2026, 11, 20, (h - 2 + 24) % 24, 30)); // South Africa is UTC+2
+  it('raises the fare only in the late hours', () => {
+    expect(fareAt(60, s, sa(20))).toBe(60);
+    expect(fareAt(60, s, sa(21))).toBe(78);
+    expect(fareAt(65, s, sa(2))).toBe(85);
+    expect(fareAt(60, s, sa(5))).toBe(60);
+    expect(fareAt(60, { ...s, night_fare_pct: 0 }, sa(23))).toBe(60);
   });
 });

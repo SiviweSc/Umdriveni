@@ -1,5 +1,7 @@
 'use client';
-import { supabase } from './supabase';
+import { errorText, supabase } from './supabase';
+import { callFn } from './api';
+import { zaMsisdn } from './util';
 
 /*
  * Staying signed in.
@@ -37,9 +39,26 @@ export async function autoSignIn(silent = true): Promise<boolean> {
   try {
     const cred = (await navigator.credentials.get({ password: true, mediation: silent ? 'silent' : 'optional' } as CredentialRequestOptions)) as PwCred | null;
     if (!cred?.password) return false;
-    const { error } = await supabase().auth.signInWithPassword({ email: cred.id, password: cred.password });
-    return !error;
+    return !(await signInAny(cred.id, cred.password));
   } catch { return false; }
+}
+
+/**
+ * Sign in with an email, or with a verified cellphone number, and a password. Returns an error message, or null.
+ * Numbers go through the phone-login function, which keeps the email behind the number private.
+ */
+export async function signInAny(id: string, password: string): Promise<string | null> {
+  const sb = supabase();
+  const v = id.trim();
+  if (!v.includes('@') && zaMsisdn(v)) {
+    try {
+      const t = await callFn<{ access_token: string; refresh_token: string }>('phone-login', { phone: v, password });
+      const { error } = await sb.auth.setSession({ access_token: t.access_token, refresh_token: t.refresh_token });
+      return error ? errorText(error) : null;
+    } catch (e) { return e instanceof Error ? e.message : String(e); }
+  }
+  const { error } = await sb.auth.signInWithPassword({ email: v.toLowerCase(), password });
+  return error ? (error.message === 'Invalid login credentials' ? 'Wrong email or password' : errorText(error)) : null;
 }
 
 /** Sign out, and stop the phone from signing straight back in. */

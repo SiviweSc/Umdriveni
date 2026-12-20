@@ -33,6 +33,13 @@ export interface Profile {
   /** suspended from driving while a notice is open (see driver_cases) */
   suspended?: boolean;
   removed_at?: string | null;
+  /** the number confirmed by SMS code, as 27XXXXXXXXX; verified only while it matches `phone` */
+  phone_verified?: string | null;
+  phone_verified_at?: string | null;
+  /** private safety selfie (bucket rider-faces): seen only by the rider's driver and the office */
+  face_path?: string | null;
+  face_at?: string | null;
+  face_live?: boolean | null;
 }
 
 export interface Region {
@@ -49,6 +56,13 @@ export interface Region {
 
 export interface Settings {
   id: number;
+  /** riders and drivers must confirm their cellphone number by SMS code */
+  phone_verify?: boolean;
+  night_rule?: boolean; night_start?: number; night_end?: number; night_min_day_trips?: number;
+  night_fare_pct?: number; night_fare_start?: number; night_fare_end?: number;
+  /** riders must take a live safety selfie before booking */
+  face_required?: boolean;
+  wait_free_min?: number; wait_per_min?: number; wait_max?: number;
   pickup_pin?: boolean;
   womens_comfort?: boolean;
   block_overdue_days?: number;
@@ -143,6 +157,12 @@ export interface Ride {
   paid_at?: string | null;
   cancelled_at?: string | null;
   accepted_at?: string | null;
+  arrived_at?: string | null;
+  started_at?: string | null;
+  /** waiting fee charged when the trip started (free minutes, then a rate per minute) */
+  wait_fee?: number | null;
+  wait_on_account?: boolean;
+  dues_collected?: number;
   /** 'auto' = being offered to one driver at a time; 'open' = any driver can accept */
   dispatch_status?: 'auto' | 'open' | null;
   offer_driver_id?: string | null;

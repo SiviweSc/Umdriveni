@@ -1,4 +1,5 @@
 'use client';
+import { clock, freeLeft, waitFee, waitRuleOf, waitedSecs, type WaitRule } from '@/lib/wait';
 import { Icon } from '@/components/Icon';
 import { useEffect, useState } from 'react';
 import { errorText, supabase } from '@/lib/supabase';
@@ -12,7 +13,22 @@ import { useToast } from '@/components/Toast';
 export type TripRide = RideFull & { pay_status: string; paid_amount: number | null; wallet_applied: number; approach_km?: number };
 const discLabel = (r: TripRide) => (r.discount_kind === 'promo' ? `promo ${r.discount_code}` : 'invite reward');
 export type Party = { rider_name: string; rider_phone: string; rider_photo: string; for_name: string; for_phone: string };
-export type Badge = { first_name: string; photo: string; rating: number | null; ratings: number; trips: number; no_shows: number };
+export type Badge = { first_name: string; photo: string; rating: number | null; ratings: number; trips: number; no_shows: number; face?: string | null; face_at?: string | null };
+
+// the rider's private safety selfie: a short-lived link, only for the driver on (or offered) their trip
+const faceCache = new Map<string, string>();
+export function useFaceUrl(path?: string | null) {
+  const [url, setUrl] = useState<string | null>(path ? faceCache.get(path) ?? null : null);
+  useEffect(() => {
+    if (!path || faceCache.has(path)) { setUrl(path ? faceCache.get(path) ?? null : null); return; }
+    supabase().storage.from('rider-faces').createSignedUrl(path, 3600).then(({ data }) => { if (data?.signedUrl) { faceCache.set(path, data.signedUrl); setUrl(data.signedUrl); } });
+  }, [path]);
+  return url;
+}
+export function RiderFace({ path, className = 'avatar sm photo' }: { path?: string | null; className?: string }) {
+  const url = useFaceUrl(path);
+  return url ? <img className={className} src={url} alt="Rider's safety selfie" /> : null;
+}
 
 export function BadgeLine({ b }: { b?: Badge }) {
   if (!b) return null;
@@ -53,12 +69,36 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
   // safety: the rider's 4-digit PIN, needed to start the trip when the office has it switched on
   const [pinOn, setPinOn] = useState(false);
   const [pin, setPin] = useState('');
-  useEffect(() => { supabase().from('settings').select('pickup_pin').eq('id', 1).maybeSingle().then(({ data }) => setPinOn(!!(data as { pickup_pin?: boolean } | null)?.pickup_pin)); }, []);
+  const [rule, setRule] = useState<WaitRule>({ free: 3, perMin: 0, max: 40 });
+  useEffect(() => {
+    supabase().from('settings').select('pickup_pin, wait_free_min, wait_per_min, wait_max').eq('id', 1).maybeSingle().then(({ data }) => {
+      const d = data as { pickup_pin?: boolean; wait_free_min?: number; wait_per_min?: number; wait_max?: number } | null;
+      setPinOn(!!d?.pickup_pin); setRule(waitRuleOf(d));
+    });
+  }, []);
+  // waiting fee: a clock while the driver waits at pickup
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => { if (ride.status !== 'arrived') return; const t = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(t); }, [ride.status]);
+  const wf = ride.kind === 'delivery' ? 0 : ride.status === 'arrived' ? waitFee(ride.arrived_at, rule, now) : Number(ride.wait_fee || 0);
   const p = party ?? { rider_name: '', rider_phone: '', rider_photo: '', for_name: '', for_phone: '' };
   const name = p.for_name || p.rider_name || 'Rider', phone = p.for_phone || p.rider_phone;
   const cardPending = ride.payment_method === 'card' && due > 0 && ride.pay_status !== 'paid';
   const cash = ride.payment_method === 'cash' && due > 0;
-  const change = Math.max(0, Math.round((cashIn - due) * 100) / 100);
+  // money the rider still owes from an earlier trip (a waiting fee put on their account): collected in cash now
+  const [owes, setOwes] = useState(0);
+  useEffect(() => {
+    if (ride.status === 'in_progress') return;
+    supabase().rpc('ride_rider_owes', { p_ride: ride.id }).then(({ data }) => setOwes(Number(data) || 0));
+  }, [ride.id, ride.status]);
+  // card trips: if the rider has no cash for the waiting fee, it can go on their account (only if they don't owe already)
+  const prepaid = ride.payment_method === 'card' && due > 0 && ride.pay_status === 'paid';
+  const [onAcc, setOnAcc] = useState(false);
+  const canAcc = prepaid && wf > 0 && owes <= 0;
+  const acc = canAcc && onAcc;
+  const extra = ride.status === 'arrived' ? (acc ? 0 : wf) + owes : 0; // cash on top of the fare: waiting fee + what they owe
+  const dueAll = (cash ? due : 0) + extra; // cash to collect before starting
+  useEffect(() => { if (cash && ride.status === 'arrived' && cashIn < dueAll) setCashIn(dueAll); }, [dueAll]); // eslint-disable-line react-hooks/exhaustive-deps
+  const change = cash ? Math.max(0, Math.round((cashIn - dueAll) * 100) / 100) : 0;
   const target = ride.status === 'in_progress' ? { lat: ride.dropoff_lat, lng: ride.dropoff_lng } : { lat: ride.pickup_lat, lng: ride.pickup_lng };
   const nav = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
   const next: [string, string] = ride.status === 'accepted' ? ['arrived', "I've arrived"] : ride.status === 'arrived' ? ['start', cash ? 'Cash received · Start trip' : 'Start trip'] : ['completed', 'Complete trip'];
@@ -69,9 +109,12 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
     let res;
     if (next[0] === 'start') {
       if (pinOn && !/^\d{4}$/.test(pin)) { setBusy(false); return toast(`Ask ${name.split(' ')[0]} for the 4-digit PIN in their app`, true); }
-      if (cash && cashIn < due) { setBusy(false); return toast(`Collect at least ${money(due)} before starting`, true); }
-      if (cash && !confirm(`You received ${money2(cashIn)} cash for a ${money(due)} fare${change > 0 ? `.\n\n${money2(change)} change will go to the rider's Umdriveni wallet` : ''}.\n\nStart the trip?`)) { setBusy(false); return; }
-      res = await sb.rpc('start_trip', { p_ride_id: ride.id, p_cash_received: cash ? cashIn : null, ...(pinOn ? { p_pin: pin } : {}) });
+      if (cash && cashIn < dueAll) { setBusy(false); return toast(`Collect at least ${money2(dueAll)} before starting`, true); }
+      const waitNote = wf > 0 || owes > 0 ? ` (fare ${money(due)}${wf > 0 ? ` + ${money2(wf)} waiting fee` : ''}${owes > 0 ? ` + ${money2(owes)} owed from an earlier trip` : ''})` : '';
+      if (cash && !confirm(`You received ${money2(cashIn)} cash for ${money2(dueAll)}${waitNote}${change > 0 ? `.\n\n${money2(change)} change will go to the rider's Umdriveni wallet` : ''}.\n\nStart the trip?`)) { setBusy(false); return; }
+      if (!cash && extra > 0 && !confirm(`Collect ${money2(extra)} in cash from the rider${owes > 0 ? ` (${acc || !wf ? '' : `${money2(wf)} waiting fee + `}${money2(owes)} owed from an earlier trip)` : ' (waiting fee)'}.\n\nGot it? Start the trip?`)) { setBusy(false); return; }
+      if (acc && !confirm(`The ${money2(wf)} waiting fee goes on ${name.split(' ')[0]}'s account. They pay it on their next trip, and you get your share then.\n\nStart the trip?`)) { setBusy(false); return; }
+      res = await sb.rpc('start_trip', { p_ride_id: ride.id, p_cash_received: cash ? cashIn : extra > 0 ? extra : null, ...(pinOn ? { p_pin: pin } : {}), ...(acc ? { p_wait_on_account: true } : {}) });
     } else res = await sb.rpc('advance_ride', { p_ride_id: ride.id, p_status: next[0] });
     setBusy(false);
     if (res.error) return toast(errorText(res.error), true);
@@ -94,19 +137,21 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
     if (waited) onRate(ride.id, p.rider_name, true);
   }
 
-  const chips = [...new Set([due, 50, 100, 200].filter((n) => n >= due))].slice(0, 4);
+  const chips = [...new Set([dueAll, 50, 100, 200].filter((n) => n >= dueAll))].slice(0, 4);
+  const freeSecs = freeLeft(ride.arrived_at, rule, now);
   return (
     <>
       <span className={`pill ${ride.status === 'in_progress' ? 'green' : 'blue'}`}><span className="dot" />{ride.status === 'accepted' ? 'Go to pickup' : ride.status === 'arrived' ? 'Waiting for rider' : 'Trip in progress'}</span>
       <div className="driver-card" style={{ marginTop: 14 }}>
-        {p.rider_photo && !ride.for_name ? <img className="avatar photo" src={p.rider_photo} alt="" /> : <div className="avatar">{initials(name)}</div>}
+        {badge?.face && !ride.for_name ? <RiderFace path={badge.face} className="rider-face" /> : p.rider_photo && !ride.for_name ? <img className="avatar photo" src={p.rider_photo} alt="" /> : <div className="avatar">{initials(name)}</div>}
         <div className="grow"><b>{name}</b><div className="small muted">{phone}</div>
           {p.for_name && <div className="tiny muted" style={{ marginTop: 2 }}>Booked by {p.rider_name} · {p.rider_phone}</div>}
           {badge && <div className="tiny" style={{ marginTop: 3 }}><BadgeLine b={badge} /></div>}</div>
         {phone && <a className="circle green" href={`tel:${phone}`} aria-label="Call passenger"><Icon name="phone" /></a>}
         {onChat && <button className="circle green chat-btn" onClick={onChat} aria-label="Message passenger"><Icon name="chat" />{unread > 0 && <span className="badge">{unread}</span>}</button>}
       </div>
-      {p.rider_photo && !ride.for_name && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>Check the rider matches their photo before they get in.</p>}
+      {badge?.face && !ride.for_name ? <p className="tiny" style={{ margin: '6px 2px 0' }}><b>Safety selfie:</b> check this is the person getting in. If it isn&apos;t, don&apos;t start the trip and call the office.</p>
+        : p.rider_photo && !ride.for_name && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>Check the rider matches their photo before they get in.</p>}
       <div style={{ marginTop: 14 }}>
         <div className="kv"><span>Pickup</span><b>{ride.pickup_address}</b></div>
         <div className="kv"><span>Drop-off</span><b>{ride.dropoff_address}</b></div>
@@ -123,15 +168,29 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
             ? <div className="pay-panel ok"><Icon name="shield" size={22} /><div><b>Paid by card ✓ {money(ride.paid_amount ?? due)}</b><div className="small">Don&apos;t take cash for this trip.</div></div></div>
             : <div className="pay-panel due"><Icon name="card" size={22} /><div className="grow"><b>Waiting for card payment · {money(due)}</b><div className="small">The rider pays in their app. You can start once it&apos;s paid. If their card doesn&apos;t work, they can switch to cash.</div>
                 <button className="link small" style={{ marginTop: 6 }} onClick={check}>Check payment</button></div></div>)
-          : <div className={`pay-panel ${ride.status === 'arrived' ? 'due' : ''}`}><Icon name="cash" size={22} /><div className="grow"><b>Collect {money(due)} cash before you start</b>
+          : <div className={`pay-panel ${ride.status === 'arrived' ? 'due' : ''}`}><Icon name="cash" size={22} /><div className="grow"><b>Collect {money2(ride.status === 'arrived' ? dueAll : due)} cash before you start</b>
+              {ride.status === 'arrived' && (wf > 0 || owes > 0) && <div className="tiny">Fare {money(due)}{wf > 0 ? ` + ${money2(wf)} waiting fee` : ''}{owes > 0 ? ` + ${money2(owes)} the rider owes from an earlier trip` : ''}</div>}
               {Number(ride.wallet_applied) > 0 && <div className="tiny">{money2(ride.wallet_applied)} already paid from the rider&apos;s wallet.</div>}
               {ride.status === 'arrived' && <>
                 <div className="small" style={{ marginTop: 8, fontWeight: 700 }}>Cash you received</div>
                 <div className="cash-row"><span className="r">R</span><input className="input" type="number" inputMode="decimal" min={due} step={1} value={cashIn} onChange={(e) => setCashIn(Number(e.target.value) || 0)} aria-label="Cash received" /></div>
-                <div className="chips" style={{ marginTop: 6 }}>{chips.map((n) => <button key={n} type="button" className={cashIn === n ? 'on' : ''} onClick={() => setCashIn(n)}>{n === due ? 'Exact' : `R${n}`}</button>)}</div>
+                <div className="chips" style={{ marginTop: 6 }}>{chips.map((n) => <button key={n} type="button" className={cashIn === n ? 'on' : ''} onClick={() => setCashIn(n)}>{n === dueAll ? 'Exact' : `R${n}`}</button>)}</div>
                 {change > 0 && <div className="notice" style={{ marginTop: 8 }}>No change? <b>{money2(change)}</b> goes to the rider&apos;s Umdriveni wallet (they confirm it). You keep the cash, so it&apos;s added to what you hand over to Umdriveni. Give change in cash if you can.</div>}
               </>}
             </div></div>)}
+      {ride.status === 'arrived' && rule.perMin > 0 && <div className={`wait-panel ${wf > 0 ? 'on' : ''}`}>
+        <Icon name="clock" size={20} />
+        <div className="grow"><b>{freeSecs > 0 ? `Free waiting: ${clock(freeSecs)} left` : `Waiting fee: ${money2(wf)}${wf >= rule.max ? ' (maximum)' : ''}`}</b>
+          <div className="tiny">Waited {clock(waitedSecs(ride.arrived_at, now))}. The first {rule.free} minutes are free, then {money2(rule.perMin)} a minute{rule.max ? ` (up to ${money(rule.max)})` : ''}. {ride.payment_method === 'card' && due > 0 ? 'The fee is paid to you in cash.' : 'It\'s added to the cash you collect.'}</div></div>
+      </div>}
+      {ride.status === 'arrived' && !cash && extra > 0 && <div className="notice" style={{ marginTop: 8 }}>Collect <b>{money2(extra)}</b> in cash before you start{owes > 0 ? <>: {!acc && wf > 0 ? `${money2(wf)} waiting fee and ` : ''}{money2(owes)} the rider owes for waiting on an earlier trip (it&apos;s on their app too)</> : ' (waiting fee)'}.</div>}
+      {ride.status === 'arrived' && canAcc && (
+        <label className="acc-toggle">
+          <input type="checkbox" checked={onAcc} onChange={(e) => setOnAcc(e.target.checked)} />
+          <span><b>Rider has no cash: add the {money2(wf)} to their account</b>
+            <span className="tiny">They pay it on their next trip. Your share shows on your statement as soon as they pay it.</span></span>
+        </label>)}
+      {ride.status === 'arrived' && acc && <div className="pay-panel ok" style={{ marginTop: 8 }}><Icon name="shield" size={22} /><div><b>Nothing to collect</b><div className="small">The waiting fee goes on the rider&apos;s account.</div></div></div>}
       {pinOn && ride.status === 'arrived' && (
         <div className="pin-entry">
           <label htmlFor="pin" className="small" style={{ fontWeight: 800 }}>Rider&apos;s pickup PIN</label>

@@ -1,6 +1,7 @@
 'use client';
 // Shops (Uber Eats style): browse shops and drinks, search, open a shop, basket → card payment on PayFast's page → the office sends the order to the shop
 // → the shop has it ready → a driver collects and delivers (a "delivery" trip). Alcohol: 18+ confirmation, the driver checks ID.
+import { track } from '@/lib/track';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Icon } from '@/components/Icon';
 import { errorText, supabase } from '@/lib/supabase';
@@ -81,6 +82,7 @@ function Logo({ s, size = 64 }: { s: Shop; size?: number }) {
 /** Uber Eats-style shopping: shops near you, categories, search across everything, a page per shop, one basket. */
 export function Eats({ at, onClose, onPaid }: { at: At | null; onClose: () => void; onPaid: (o: Order) => void }) {
   const toast = useToast();
+  useEffect(() => { track('drinks_open'); }, []);
   const [shops, setShops] = useState<Shop[] | null>(null);
   const [items, setItems] = useState<ShopItem[] | null>(null);
   const [fees, setFees] = useState<Record<string, number>>({});
@@ -283,6 +285,7 @@ function BasketSheet({ shop, lines, qty, add, at, onClose, onPaid }: {
       });
       if (error) throw error;
       const order = o as Order;
+      track('order_placed', { total, items: lines.length });
       const res = await callFn<{ test_paid?: boolean; paid?: boolean; url?: string; fields?: [string, string][]; error?: string }>('payfast', { action: 'order_checkout', order_id: order.id });
       if (res.paid) { onPaid({ ...order, pay_status: 'paid', status: 'paid' }); return; }
       if (!goToGateway(res)) throw new Error(res.error || 'Card payments are not available right now');

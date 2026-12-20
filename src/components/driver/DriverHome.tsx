@@ -1,4 +1,6 @@
 'use client';
+import { track } from '@/lib/track';
+import { WhoOnline } from './WhoOnline';
 import { Icon } from '@/components/Icon';
 import { ringTimes } from '@/lib/ringtone';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -13,7 +15,7 @@ import { SosButton, SosSheet } from '@/components/Sos';
 import { LeafletMap, carIcon, pinIcon, type LeafletNS } from '@/components/LeafletMap';
 import { useToast } from '@/components/Toast';
 import { CarStep, ProfileStep } from './Setup';
-import { BadgeLine, RateRider, TripView, type Badge, type Party, type TripRide } from './Trip';
+import { BadgeLine, RateRider, RiderFace, TripView, type Badge, type Party, type TripRide } from './Trip';
 import { OfferSheet } from './Offer';
 import { AlertsSheet, TestAlertButton, alertState } from './Alerts';
 import { SignedContract } from '@/components/Contract';
@@ -276,6 +278,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     const { error } = await sb.rpc('set_driver_status', { p_online: goingOnline, p_lat: p?.lat ?? null, p_lng: p?.lng ?? null });
     if (error) { setOnline(!goingOnline); return toast(errorText(error), true); }
     toast(goingOnline ? 'You are online' : 'You are offline');
+    track(goingOnline ? 'driver_online' : 'driver_offline');
     loadOpen(); loadRules();
   }
   async function accept(id: string) {
@@ -323,6 +326,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
           ? <button className="big-toggle off" style={{ marginTop: 12, opacity: 0.55 }} onClick={() => openCases[0] ? setCaseOpen(openCases[0].id) : setShowHelp(true)}>Suspended: can&apos;t go online</button>
           : <button className={`big-toggle ${online ? 'on' : 'off'}`} style={{ marginTop: 12 }} onClick={() => toggle()}>{online ? 'Go offline' : 'Go online'}</button>}
         {online && <p className="tiny muted" style={{ marginTop: 6, textAlign: 'center' }}>Keep the app open while you&apos;re online. Tap Go offline when you stop driving.</p>}
+        <WhoOnline region={profile.region} refreshKey={online} />
         {rules && <RulesCard r={rules} online={online} />}
         <div className="grid2" style={{ marginTop: 14 }}>
           <div className="stat"><div className="tiny muted">Today ({earn?.todayTrips ?? 0} trips)</div><div className="n" style={{ fontSize: 22 }}>{money2(earn?.today)}</div></div>
@@ -348,7 +352,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
                   <div className="row between"><b style={{ fontSize: 20 }}>{money(r.est_fare)}</b><span className="small muted">{me ? `${distKm(me, { lat: r.pickup_lat, lng: r.pickup_lng }).toFixed(1)} km away` : ''}</span></div>
                   <div className="small" style={{ marginTop: 6 }}><span className="dot g" /> {r.pickup_address}</div>
                   <div className="small">⬛ {r.dropoff_address}</div>
-                  {b && <div className="row" style={{ gap: 10, marginTop: 8 }}>{b.photo ? <img className="avatar sm photo" src={b.photo} alt="" /> : <div className="avatar sm">{(b.first_name || 'R')[0]}</div>}<div className="tiny"><b>{b.first_name || 'Rider'}</b><br /><BadgeLine b={b} /></div></div>}
+                  {b && <div className="row" style={{ gap: 10, marginTop: 8 }}>{b.face ? <RiderFace path={b.face} /> : b.photo ? <img className="avatar sm photo" src={b.photo} alt="" /> : <div className="avatar sm">{(b.first_name || 'R')[0]}</div>}<div className="tiny"><b>{b.first_name || 'Rider'}</b><br /><BadgeLine b={b} /></div></div>}
                   {r.for_name && <div className="tiny" style={{ marginTop: 4, fontWeight: 700, color: 'var(--green)' }}>For {r.for_name}</div>}
                   <div className="tiny muted" style={{ marginTop: 4 }}>{r.passengers || 1} passenger{(r.passengers || 1) > 1 ? 's' : ''} · {Number(r.est_distance_km).toFixed(1)} km trip{Number(r.approach_km) >= 0.5 ? ` + ${Number(r.approach_km).toFixed(1)} km from town` : ''} · {r.payment_method === 'card' ? 'card' : 'cash'} · requested {when(r.requested_at)}</div>
                   <button className="btn sun block" style={{ marginTop: 10 }} disabled={accepting === r.id} onClick={() => accept(r.id)}>{accepting === r.id ? 'Accepting…' : 'Accept'}</button>

@@ -1,4 +1,5 @@
 'use client';
+import { trackOpen } from '@/lib/track';
 import { useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
@@ -28,7 +29,7 @@ export function DriverApp() {
   // a driver may skip the contract while the office hasn't made it required; it's asked again on the next app open
   const [skipContract, setSkipContract] = useState(false);
 
-  useEffect(() => { registerServiceWorker(); }, []);
+  useEffect(() => { registerServiceWorker(); trackOpen('driver'); }, []);
   useEffect(() => {
     const { data } = sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') setTick((t) => t + 1); });
     return () => data.subscription.unsubscribe();

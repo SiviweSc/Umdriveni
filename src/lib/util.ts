@@ -71,3 +71,28 @@ export function fareExample(s: { base_fare: number; per_km: number; per_min: num
 export const PLACE_TYPES = ['Shopping centre', 'Shop', 'Takeaway', 'Restaurant / café', 'Supermarket', 'Clinic / hospital', 'Pharmacy', 'School', 'Church',
   'Government office', 'Bank / ATM', 'Taxi rank', 'Filling station', 'Car wash / garage', 'Hotel / guest house', 'Entertainment / bar', 'Sports / park',
   'Police station', 'Post office', 'Business', 'Village / area', 'Other'];
+
+/** A South African cellphone number as 27XXXXXXXXX, or null (same rule as the database's za_msisdn). */
+export function zaMsisdn(phone: string | null | undefined): string | null {
+  const d = (phone ?? '').replace(/\D/g, '');
+  if (/^0[6-8]\d{8}$/.test(d)) return `27${d.slice(1)}`;
+  if (/^27[6-8]\d{8}$/.test(d)) return d;
+  return null;
+}
+/** True when the profile's current number is the one confirmed by SMS code. */
+export function phoneVerified(p: { phone?: string | null; phone_verified?: string | null }): boolean {
+  return !!p.phone_verified && p.phone_verified === zaMsisdn(p.phone);
+}
+
+/** Late-hours percentage for a pickup time (0 outside the hours or when switched off). Same rule as private.night_fare_pct. */
+export function nightPct(s: { night_fare_pct?: number | null; night_fare_start?: number | null; night_fare_end?: number | null }, at: Date): number {
+  const pct = +(s.night_fare_pct ?? 0), a = +(s.night_fare_start ?? 21), b = +(s.night_fare_end ?? 5);
+  if (!(pct > 0) || a === b) return 0;
+  const h = +new Intl.DateTimeFormat('en-ZA', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Africa/Johannesburg' }).format(at);
+  return (a > b ? h >= a || h < b : h >= a && h < b) ? pct : 0;
+}
+/** The fare at a pickup time: the day price, raised by the late-hours percentage (whole rands, like the database). */
+export const fareAt = (dayFare: number, s: Parameters<typeof nightPct>[0], at: Date): number => {
+  const p = nightPct(s, at);
+  return p ? Math.round(dayFare * (1 + p / 100)) : dayFare;
+};

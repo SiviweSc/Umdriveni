@@ -8,6 +8,7 @@ import { BankDetails } from './Bank';
 import { PayProof } from './PayProof';
 
 type View = 'day' | 'week' | 'last' | 'all';
+type WaitDue = { id: string; amount: number; trip_on: string; status: 'owed' | 'collected'; collected_at: string | null; driver_share: number | null };
 
 /**
  * The driver's statement, written so it reads top to bottom:
@@ -22,6 +23,7 @@ export function DriverStatements({ driverId, start = 'day', onClose }: { driverI
   const [rows, setRows] = useState<StatementRow[] | null>(null);
   const [bal, setBal] = useState<Balance | null>(null);
   const [pays, setPays] = useState<DriverPayment[]>([]);
+  const [waits, setWaits] = useState<WaitDue[]>([]);
   const [bank, setBank] = useState(false);
   const [paying, setPaying] = useState(false);
   const [tick, setTick] = useState(0);
@@ -32,8 +34,10 @@ export function DriverStatements({ driverId, start = 'day', onClose }: { driverI
     Promise.all([
       sb.rpc('driver_statements', { p_from: '2024-01-01', p_to: today, p_driver: driverId }),
       sb.rpc('driver_balances', { p_driver: driverId }),
+      sb.from('rider_dues').select('id,amount,trip_on,status,collected_at,driver_share').eq('from_driver_id', driverId).neq('status', 'waived').order('trip_on', { ascending: false }).limit(30),
       sb.from('driver_payments').select('*').eq('driver_id', driverId).is('voided_at', null).order('paid_on', { ascending: false }).order('created_at', { ascending: false }).limit(50),
-    ]).then(([s, b, p]) => {
+    ]).then(([s, b, w, p]) => {
+      setWaits((w.data as WaitDue[] | null) ?? []);
       setRows((s.data as StatementRow[] | null) ?? []);
       setBal(((b.data as Balance[] | null) ?? []).map(numBalance)[0] ?? null);
       setPays((p.data as DriverPayment[] | null) ?? []);
@@ -72,7 +76,7 @@ export function DriverStatements({ driverId, start = 'day', onClose }: { driverI
             </div>
             {bal && (bal.due_from_trips !== 0 || bal.paid_to_umdriveni > 0) && (
               <div className="stmt-sum">
-                {payOverLines({ commission: bal.commission, change: bal.change_kept, appPaid: bal.card_wallet, discounts: bal.discounts }).map((l) => (
+                {payOverLines({ commission: bal.commission, change: bal.change_kept, appPaid: bal.card_wallet, discounts: bal.discounts, duesIn: bal.dues_collected, waitCredits: bal.wait_credits }).map((l) => (
                   <div key={l.label}><span>{l.label}</span><b>{l.sign} {money2(l.amount)}</b></div>
                 ))}
                 <div className="sub-total"><span>To pay over from all your trips</span><b>{money2(bal.due_from_trips)}</b></div>
@@ -104,6 +108,7 @@ export function DriverStatements({ driverId, start = 'day', onClose }: { driverI
               {([['day', 'Today'], ['week', 'This week'], ['last', 'Last week'], ['all', 'All time']] as const).map(([k, l]) => <button key={k} className={view === k ? 'on' : ''} onClick={() => setView(k)}>{l}</button>)}
             </div>
             <h4 className="stmt-h">{title}</h4>
+            {t.trips === 0 && (t.wait_credits ?? 0) > 0 && <p className="small" style={{ margin: '0 2px 8px' }}>No trips, but riders paid you {money2(t.wait_credits ?? 0)} in waiting fees (see below).</p>}
             {t.trips === 0 ? <p className="muted small">No completed trips in this period.</p> : (
               <>
                 <div className="stmt-steps">
@@ -114,7 +119,7 @@ export function DriverStatements({ driverId, start = 'day', onClose }: { driverI
                 </div>
                 <div className="stmt-steps">
                   <div className="kv"><span><b>What you pay over</b></span><b /></div>
-                  {payOverLines({ commission: t.commission, change: t.change_credit, appPaid, discounts: t.discounts }).map((l) => (
+                  {payOverLines({ commission: t.commission, change: t.change_credit, appPaid, discounts: t.discounts, duesIn: t.dues_collected, waitCredits: t.wait_credits }).map((l) => (
                     <div key={l.label} className="kv"><span>{l.label}</span><b>{l.sign} {money2(l.amount)}</b></div>
                   ))}
                 </div>
@@ -138,6 +143,17 @@ export function DriverStatements({ driverId, start = 'day', onClose }: { driverI
               </>
             )}
             {view === 'day' && t.trips > 0 && <p className="small" style={{ margin: '10px 2px 0' }}><b>Today:</b> {settleText(t.due)}.</p>}
+
+            {/* waiting fees riders put on their account (card trips): counted once the rider pays */}
+            {waits.length > 0 && <>
+              <h4 className="stmt-h">Waiting fees paid later</h4>
+              {waits.map((w) => (
+                <div key={w.id} className="kv"><span><b>Waiting fee · trip {dayLabel(w.trip_on, { day: 'numeric', month: 'short' })}</b>
+                  <div className="tiny muted">{w.status === 'collected' && w.collected_at ? `Rider paid on ${new Date(w.collected_at).toLocaleDateString('en-ZA', { day: 'numeric', month: 'short', timeZone: 'Africa/Johannesburg' })} · fee ${money2(Number(w.amount))}, Umdriveni’s share ${money2(Number(w.amount) - Number(w.driver_share))}` : `${money2(Number(w.amount))} · waiting for the rider to pay (on their next trip)`}</div></span>
+                  <b className={w.status === 'collected' ? 'green-t' : 'muted'}>{w.status === 'collected' ? `+ ${money2(Number(w.driver_share))}` : 'Not paid yet'}</b></div>
+              ))}
+              <p className="tiny muted" style={{ margin: '4px 2px 0' }}>When a card rider has no cash for waiting time, it goes on their account. You get your share as soon as they pay it, and it comes off what you pay over.</p>
+            </>}
 
             {/* 3. payments */}
             <h4 className="stmt-h">Payments</h4>
