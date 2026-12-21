@@ -25,9 +25,29 @@ export function useFaceUrl(path?: string | null) {
   }, [path]);
   return url;
 }
-export function RiderFace({ path, className = 'avatar sm photo' }: { path?: string | null; className?: string }) {
+/** The rider's safety selfie. Tap it to see it full size (and tap again, or ✕, to close). */
+export function RiderFace({ path, className = 'avatar sm photo', caption }: { path?: string | null; className?: string; caption?: string }) {
   const url = useFaceUrl(path);
-  return url ? <img className={className} src={url} alt="Rider's safety selfie" /> : null;
+  const [big, setBig] = useState(false);
+  useEffect(() => {
+    if (!big) return;
+    const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setBig(false); };
+    addEventListener('keydown', k); return () => removeEventListener('keydown', k);
+  }, [big]);
+  if (!url) return null;
+  return (
+    <>
+      <button type="button" className="face-btn" onClick={(e) => { e.stopPropagation(); setBig(true); }} aria-label="View the safety selfie full size" title="Tap to view full size">
+        <img className={className} src={url} alt="Rider's safety selfie" />
+      </button>
+      {big && (
+        <div className="face-zoom" role="dialog" aria-modal="true" aria-label="Safety selfie" onClick={(e) => { e.stopPropagation(); setBig(false); }}>
+          <button type="button" className="face-zoom-x" aria-label="Close" onClick={(e) => { e.stopPropagation(); setBig(false); }}>✕</button>
+          <img src={url} alt="Rider's safety selfie, full size" onClick={(e) => e.stopPropagation()} />
+          <p>{caption ?? 'Safety selfie'} · tap outside to close</p>
+        </div>)}
+    </>
+  );
 }
 
 export function BadgeLine({ b }: { b?: Badge }) {

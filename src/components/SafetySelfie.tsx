@@ -15,6 +15,32 @@ const MODEL = 'https://storage.googleapis.com/mediapipe-models/face_landmarker/f
 type Step = 'intro' | 'camera' | 'preview' | 'saving';
 type Landmarker = { detectForVideo: (v: HTMLVideoElement, t: number) => { faceLandmarks: { x: number; y: number }[][]; faceBlendshapes?: { categories: { categoryName: string; score: number }[] }[] }; close: () => void };
 
+type Box = { x: number; y: number; w: number; h: number };
+type Light = 'ok' | 'dark' | 'bright' | 'flat';
+const LIGHT_MSG: Record<Exclude<Light, 'ok'>, string> = {
+  dark: 'Too dark to see your face. Turn on a light or face a window, then try again',
+  bright: 'Too bright. Move away from the direct light behind or in front of you',
+  flat: 'We can’t see your face clearly. Wipe the camera, find some light and hold the phone still',
+};
+/** How well lit the face is (or the whole picture if we don't know where the face is). Small sample, so it's quick. */
+function lightOf(v: HTMLVideoElement, b: Box | null): Light {
+  try {
+    const W = v.videoWidth, H = v.videoHeight; if (!W || !H) return 'ok';
+    const sx = b ? Math.max(0, b.x * W) : 0, sy = b ? Math.max(0, b.y * H) : 0;
+    const sw = b ? Math.min(W - sx, b.w * W) : W, sh = b ? Math.min(H - sy, b.h * H) : H;
+    const c = document.createElement('canvas'); c.width = 48; c.height = 48;
+    const g = c.getContext('2d', { willReadFrequently: true })!; g.drawImage(v, sx, sy, sw, sh, 0, 0, 48, 48);
+    const d = g.getImageData(0, 0, 48, 48).data;
+    let sum = 0, sq = 0; const n = d.length / 4;
+    for (let i = 0; i < d.length; i += 4) { const y = 0.299 * d[i]! + 0.587 * d[i + 1]! + 0.114 * d[i + 2]!; sum += y; sq += y * y; }
+    const mean = sum / n, sd = Math.sqrt(Math.max(0, sq / n - mean * mean));
+    if (mean < 70) return 'dark';
+    if (mean > 235) return 'bright';
+    if (sd < 14) return 'flat';
+    return 'ok';
+  } catch { return 'ok'; } // never block on a measuring error
+}
+
 export function SafetySelfie({ uid, name, onDone }: { uid: string; name: string; onDone: () => void }) {
   const [step, setStep] = useState<Step>('intro');
   const [hint, setHint] = useState('Starting the camera…');
@@ -26,6 +52,8 @@ export function SafetySelfie({ uid, name, onDone }: { uid: string; name: string;
   const lm = useRef<Landmarker | null>(null);
   const raf = useRef(0);
   const blink = useRef<'open' | 'closed'>('open');
+  const box = useRef<Box | null>(null); // where the face is (0..1), for measuring the light on the face itself
+  const lightAt = useRef(0); const light = useRef<Light>('ok');
   const first = name.split(' ')[0] || 'there';
 
   const stop = useCallback(() => {
@@ -36,6 +64,10 @@ export function SafetySelfie({ uid, name, onDone }: { uid: string; name: string;
 
   function grab(live: boolean) {
     const v = video.current; if (!v || !v.videoWidth) return;
+    // too dark (or the lens is covered)? don't take it: the driver must be able to see the face
+    const l = lightOf(v, box.current);
+    if (l !== 'ok') { setErr(LIGHT_MSG[l]); setHint(LIGHT_MSG[l]); blink.current = 'open'; return; }
+    setErr('');
     const scale = Math.min(1, 720 / Math.max(v.videoWidth, v.videoHeight));
     const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * scale); c.height = Math.round(v.videoHeight * scale);
     c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
@@ -73,15 +105,18 @@ export function SafetySelfie({ uid, name, onDone }: { uid: string; name: string;
       if (vid.readyState >= 2) {
         const res = lm.current.detectForVideo(vid, performance.now());
         const faces = res.faceLandmarks ?? [];
-        if (faces.length === 0) { setHint('Put your face inside the oval'); blink.current = 'open'; }
+        if (performance.now() - lightAt.current > 400) { lightAt.current = performance.now(); light.current = lightOf(vid, box.current); }
+        if (faces.length === 0) { box.current = null; setHint(light.current === 'ok' ? 'Put your face inside the oval' : LIGHT_MSG[light.current]); blink.current = 'open'; }
         else if (faces.length > 1) { setHint('Only your face, please'); blink.current = 'open'; }
         else {
           const f0 = faces.at(0) ?? [], xs = f0.map((p) => p.x), ys = f0.map((p) => p.y);
           const w = Math.max(...xs) - Math.min(...xs), cx = (Math.max(...xs) + Math.min(...xs)) / 2, cy = (Math.max(...ys) + Math.min(...ys)) / 2;
+          box.current = { x: Math.min(...xs), y: Math.min(...ys), w, h: Math.max(...ys) - Math.min(...ys) };
           const cats = res.faceBlendshapes?.[0]?.categories ?? [];
           const score = (n: string) => cats.find((c) => c.categoryName === n)?.score ?? 0;
           const shut = Math.min(score('eyeBlinkLeft'), score('eyeBlinkRight'));
-          if (w < 0.3) { setHint('Move a little closer'); blink.current = 'open'; }
+          if (light.current !== 'ok') { setHint(LIGHT_MSG[light.current]); blink.current = 'open'; }
+          else if (w < 0.3) { setHint('Move a little closer'); blink.current = 'open'; }
           else if (Math.abs(cx - 0.5) > 0.15 || Math.abs(cy - 0.47) > 0.18) { setHint('Centre your face in the oval'); blink.current = 'open'; }
           else if (blink.current === 'open') { setHint('Great. Now blink slowly'); if (shut > 0.55) blink.current = 'closed'; }
           else if (shut < 0.25) { setHint('Got it!'); grab(true); return; }

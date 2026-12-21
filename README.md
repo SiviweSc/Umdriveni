@@ -491,6 +491,22 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - **Book for later**: "When? Now / Later" on the booking screen (today + 6 days, every 15 min from 05:00 to 22:45, at least 30 min ahead; max 3 booked rides, none within 30 min of each other). `request_ride(..., p_scheduled_for)` saves status `scheduled` with `scheduled_for` and the fixed price; no driver or office alerts yet (`rides_notify` now uses the inserted status). `private.release_scheduled()` (cron every minute) turns rides due within 15 min into normal requests (`requested_at = now()`, dispatch starts, office alerted, rider told "Finding your driver for your 07:30 ride"); the open app switches to the trip. Riders see "Booked for later" on the home screen with Cancel (free; wallet money returned by the existing trigger). The dispatch console (/go → Requests) lists booked rides.
 - **Driver ratings**: `ride_party` now returns `driver_rating`, `driver_ratings`, `driver_trips` (completed real trips; ratings riders gave). The rider's driver card shows the stars, e.g. ★★★★★ 4.8 (23) · 61 trips, or "New driver" until 3 ratings.
 
+## v48.6 — Dark selfies are refused
+- The safety selfie measures the light on the face (or the whole picture when the face check isn't available). Too dark (average brightness under 70/255), too bright (over 235) or flat (covered lens) → the photo isn't taken and the rider is told to find light. `lightOf()` in `SafetySelfie.tsx`.
+
+## v48.5 — Safety selfie full size
+- Tap/click any safety selfie (admin rider page, driver's offer and trip card) to see it full size; tap outside, ✕ or Esc to close. Bigger thumbnail on the admin rider page.
+
+## v48.4 — Rides list shows pickup time
+- Admin → Rides: booked-for-later rides show the pickup day and time under the status, plus cash/card, number of people and who it's for.
+
+## v48.3 — Add places from insights
+- Rider insights → "Searched but not chosen": each search has "+ Add to map", which opens Places with the name filled in (`/admin/places?add=…`).
+- Places: paste a Google Maps link to drop the pin on the place's exact point.
+
+## v48.2 — Van fares
+- Rides for `settings.van_from_pax` (default 5) or more passengers cost `van_fare_pct` % more (admin → Rates & settings → Van fares; 0 = off). `request_ride` applies it before the late-hours rate and stores `rides.van_pct`; the app shows the same price (`fareAt(..., pax)`).
+
 ## v48.1 — Late-hours fares, rider insights
 - **Late-hours fares** (admin → Rates & settings): `settings.night_fare_pct` / `night_fare_start` / `night_fare_end` (default 21 to 5, 0% = off). `request_ride` raises the fare for the pickup time (`private.night_fare_pct`, booked rides use their booked time) and stores `rides.night_pct`. The app shows the same price (`fareAt` in `lib/util.ts`) without calling it a night fare. Drivers earn their usual share.
 - **Rider insights** moved to Riders & marketing. Now about riders: riders in the app by hour and by day × hour, prices checked, places searched and not found, trips priced but not booked, booking rate by price band, returning riders, drinks interest. `app_resume` counts riders coming back to the app after 10+ minutes.

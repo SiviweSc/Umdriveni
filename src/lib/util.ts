@@ -91,8 +91,12 @@ export function nightPct(s: { night_fare_pct?: number | null; night_fare_start?:
   const h = +new Intl.DateTimeFormat('en-ZA', { hour: 'numeric', hourCycle: 'h23', timeZone: 'Africa/Johannesburg' }).format(at);
   return (a > b ? h >= a || h < b : h >= a && h < b) ? pct : 0;
 }
-/** The fare at a pickup time: the day price, raised by the late-hours percentage (whole rands, like the database). */
-export const fareAt = (dayFare: number, s: Parameters<typeof nightPct>[0], at: Date): number => {
+/** The fare for a pickup time and party size: the day price, raised for a van (big groups) and then for late hours.
+ *  Whole rands at each step, in the same order as request_ride. */
+export const fareAt = (dayFare: number, s: Parameters<typeof nightPct>[0] & { van_fare_pct?: number | null; van_from_pax?: number | null }, at: Date, pax = 1): number => {
+  let f = dayFare;
+  const v = +(s.van_fare_pct ?? 0);
+  if (v > 0 && pax >= +(s.van_from_pax ?? 5)) f = Math.round(f * (1 + v / 100));
   const p = nightPct(s, at);
-  return p ? Math.round(dayFare * (1 + p / 100)) : dayFare;
+  return p ? Math.round(f * (1 + p / 100)) : f;
 };

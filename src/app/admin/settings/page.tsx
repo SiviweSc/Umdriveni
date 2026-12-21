@@ -50,7 +50,7 @@ function FaresForm({ settings }: { settings: Settings }) {
   );
   async function save(e: FormEvent) {
     e.preventDefault();
-    const keys: (keyof Settings)[] = ['base_fare', 'per_km', 'per_min', 'min_fare', 'booking_fee', 'commission_pct', 'max_change_credit', 'driver_daily_change_limit', 'night_fare_pct', 'night_fare_start', 'night_fare_end'];
+    const keys: (keyof Settings)[] = ['base_fare', 'per_km', 'per_min', 'min_fare', 'booking_fee', 'commission_pct', 'max_change_credit', 'driver_daily_change_limit', 'night_fare_pct', 'night_fare_start', 'night_fare_end', 'van_fare_pct', 'van_from_pax'];
     const row = Object.fromEntries(keys.map((k) => [k, Number(v[k])]));
     if (row.commission_pct! < Math.max(0, ...a.regions.map((r) => r.partner_share_pct))) return toast('Your commission can\'t be lower than a partner\'s share. Lower the partner share first.', true);
     const { error } = await supabase().from('settings').update({ ...row, updated_at: new Date().toISOString() }).eq('id', 1);
@@ -69,6 +69,11 @@ function FaresForm({ settings }: { settings: Settings }) {
         <p className="small muted" style={{ margin: '-6px 0 14px' }}>Fares go up by this percentage for pickups in these hours (South African time): there&apos;s more risk and fewer drivers. Riders just see the price for that time; the app doesn&apos;t call it a night fare. Drivers earn their usual share of the higher fare. 0% switches it off.</p>
         <div className="grid2">{field('night_fare_pct', 'Extra at night (%)', '1')}{field('night_fare_start', 'From (hour, 0 to 23)', '1', 'e.g. 21 = from 21:00')}{field('night_fare_end', 'Until (hour, 0 to 23)', '1', 'e.g. 5 = until 05:00')}</div>
         {num('night_fare_pct') > 0 && <div className="notice" style={{ marginTop: 14 }}>Example: a R{ex(3, 7)} trip costs <b>R{Math.round(ex(3, 7) * (1 + num('night_fare_pct') / 100))}</b> from {String(num('night_fare_start')).padStart(2, '0')}:00 to {String(num('night_fare_end')).padStart(2, '0')}:00.</div>}
+      </div>
+      <div className="panel"><h3>Van fares (big groups)</h3>
+        <p className="small muted" style={{ margin: '-6px 0 14px' }}>Rides for this many passengers or more need a van, so the fare goes up by this percentage. Riders see the higher price when they pick the number of passengers. Drivers earn their usual share. 0% switches it off. Late-hours fares are added on top.</p>
+        <div className="grid2">{field('van_fare_pct', 'Extra for a van (%)', '1')}{field('van_from_pax', 'From how many passengers', '1', '5 = 5 or 6 passengers')}</div>
+        {num('van_fare_pct') > 0 && <div className="notice" style={{ marginTop: 14 }}>Example: a R{ex(3, 7)} trip for {num('van_from_pax')}+ passengers costs <b>R{Math.round(ex(3, 7) * (1 + num('van_fare_pct') / 100))}</b>.</div>}
       </div>
       <div className="panel"><h3>Your share</h3><div className="grid2">{field('commission_pct', 'Umdriveni commission %', '0.5', 'The driver keeps the rest. A partner\'s share comes out of this.')}</div></div>
       <div className="panel"><h3>Wallet change (cash trips)</h3>

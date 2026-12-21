@@ -60,6 +60,7 @@ export interface Settings {
   phone_verify?: boolean;
   night_rule?: boolean; night_start?: number; night_end?: number; night_min_day_trips?: number;
   night_fare_pct?: number; night_fare_start?: number; night_fare_end?: number;
+  van_fare_pct?: number; van_from_pax?: number;
   /** riders must take a live safety selfie before booking */
   face_required?: boolean;
   wait_free_min?: number; wait_per_min?: number; wait_max?: number;

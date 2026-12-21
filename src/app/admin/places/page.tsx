@@ -46,6 +46,24 @@ export default function PlacesPage() {
   }
   function reset() { setEditId(null); setForm(EMPTY); setPin(null); }
 
+  // from Rider insights ("Searched but not chosen" → Add to map): start a new place with the searched name
+  useEffect(() => {
+    const q = new URLSearchParams(location.search).get('add');
+    if (q) setForm({ ...EMPTY, name: q.replace(/\b\w/g, (c) => c.toUpperCase()), aliases: q });
+  }, []);
+
+  /** A Google Maps link (or "lat, lng") → the pin. Uses the place's own point (!3d…!4d…) before the map view (@lat,lng). */
+  function fromLink(v: string) {
+    const t = decodeURIComponent(v);
+    const m1 = t.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/), m2 = t.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/), m3 = t.match(/(-?\d{1,2}\.\d{3,})\s*,\s*(-?\d{1,3}\.\d{3,})/);
+    const mm = m1 || m2 || m3;
+    if (!mm) return toast('No location found in that link. Open the place in Google Maps, tap Share, and paste the full link', true);
+    const p = { lat: +mm[1]!, lng: +mm[2]! };
+    setPin(p); m.current?.map.setView([p.lat, p.lng], 17);
+    if (!form.name) { const n = t.match(/\/place\/([^/@]+)/); if (n) setForm((f) => ({ ...f, name: n[1]!.replace(/\+/g, ' ') })); }
+    toast('Pin placed from the link. Check it and save');
+  }
+
   async function save(e: FormEvent) {
     e.preventDefault();
     if (!pin) return toast('Click the map to put the pin on the exact spot', true);
@@ -75,9 +93,12 @@ export default function PlacesPage() {
       <div className="places-grid">
         <div className="panel" style={{ margin: 0 }}>
           <h3>{editId ? `Edit ${form.name}` : 'Add a place'}</h3>
-          <p className="small muted" style={{ margin: '-6px 0 10px' }}>1. Click the exact spot on the map. 2. Fill in the name. 3. Save. Click a saved place on the map to edit it.</p>
+          <p className="small muted" style={{ margin: '-6px 0 10px' }}>1. Click the exact spot on the map, or paste a Google Maps link. 2. Fill in the name. 3. Save. Click a saved place on the map to edit it.</p>
           <LeafletMap center={a.centre} zoom={15} height={340} circles={circles}
             onReady={(map, L) => { m.current = { map, L, all: L.layerGroup().addTo(map), pin: L.layerGroup().addTo(map) }; map.on('click', (ev) => setPin({ lat: ev.latlng.lat, lng: ev.latlng.lng })); reload(); }} />
+          <div className="field" style={{ marginTop: 12 }}><label htmlFor="pl">Or paste a Google Maps link <span className="muted">(puts the pin there)</span></label>
+            <input id="pl" className="input" placeholder="https://www.google.com/maps/place/…" onPaste={(e) => { const v = e.clipboardData.getData('text'); if (v) { e.preventDefault(); fromLink(v); } }}
+              onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); fromLink((e.target as HTMLInputElement).value); } }} /></div>
           <form style={{ marginTop: 14 }} onSubmit={save}>
             <div className="grid2">
               <div><label htmlFor="pn">Name</label><input id="pn" className="input" required placeholder="e.g. Sterkspruit Plaza" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>

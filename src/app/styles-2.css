@@ -946,3 +946,11 @@ body>div:has(>iframe[src*="payfast"]){z-index:2147483646!important}
 .ins-li-bar { height: 8px; background: var(--line-2); border-radius: 4px; overflow: hidden; }
 .ins-li-bar > span { display: block; height: 100%; background: var(--green-2); border-radius: 0 4px 4px 0; }
 .ins-li b { text-align: right; font-variant-numeric: tabular-nums; }
+.ins-li:has(.ins-li-act) { grid-template-columns: minmax(0, 1fr) 24% 30px auto; }
+.ins-li-act a { white-space: nowrap; }
+.face-btn { padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; border-radius: inherit; flex: none; }
+.rider-face.lg { width: 120px; height: 120px; border-radius: 14px; object-fit: cover; }
+.face-zoom { position: fixed; inset: 0; z-index: 9999; background: rgba(10, 14, 12, .92); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 20px; cursor: zoom-out; }
+.face-zoom img { max-width: min(92vw, 640px); max-height: 80vh; border-radius: 16px; object-fit: contain; cursor: default; background: #000; }
+.face-zoom p { color: #fff; font-size: 14px; margin: 0; opacity: .85; }
+.face-zoom-x { position: absolute; top: 14px; right: 14px; width: 44px; height: 44px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; font-size: 20px; cursor: pointer; }

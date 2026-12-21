@@ -68,7 +68,9 @@ export default function RidesPage() {
                 <td>{r.status !== 'completed' ? '—' : a.isOwner ? money2(Number(r.platform_fee ?? 0) - Number(r.partner_share ?? 0) - Number(r.discount_amount ?? 0)) : money2(r.partner_share)}</td>
                 <td className="small">{r.rider_rating ? <span title="Rider's rating of the driver">{'★'.repeat(r.rider_rating)}</span> : '—'}{r.feedback_status === 'open' && <div><span className="pill red">Needs attention</span></div>}</td>
                 <td><span className={`pill ${STATUS_PILL[r.status] ?? ''}`}>{r.status.replace('_', ' ')}</span>
-                  {r.status === 'cancelled' && <div className="tiny muted" style={{ marginTop: 4, maxWidth: 200 }}>by {r.cancelled_by ?? '?'}{r.cancel_reason ? `: ${r.cancel_reason}` : ''}</div>}</td>
+                  {r.status === 'cancelled' && <div className="tiny muted" style={{ marginTop: 4, maxWidth: 200 }}>by {r.cancelled_by ?? '?'}{r.cancel_reason ? `: ${r.cancel_reason}` : ''}</div>}
+                  {r.scheduled_for && <div className="tiny" style={{ marginTop: 4, fontWeight: 700 }}>Pickup {new Date(r.scheduled_for).toLocaleString('en-ZA', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Johannesburg' })}</div>}
+                  <div className="tiny muted" style={{ marginTop: 2 }}>{r.payment_method}{Number(r.passengers) > 1 ? ` · ${r.passengers} people` : ''}{r.for_name ? ` · for ${r.for_name}` : ''}</div></td>
                 <td><div className="row" style={{ gap: 6 }}>{r.driver_id && <button className="btn sm ghost" title="Messages between rider and driver" onClick={() => setChatFor(r.id)}><Icon name="chat" size={16} /></button>}
                   {ACTIVE.includes(r.status) && <button className="btn sm ghost" onClick={() => cancel(r.id)}>Cancel</button>}</div></td>
               </tr>

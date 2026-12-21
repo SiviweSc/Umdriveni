@@ -118,8 +118,8 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const quote = useMemo(() => {
     if (!baseQuote || baseQuote.fixed) return baseQuote;
     const at = when === 'later' && laterTime ? laterDate(laterDay, laterTime) : new Date();
-    return { ...baseQuote, fare: fareAt(baseQuote.fare, settings, at) };
-  }, [baseQuote, when, laterDay, laterTime, settings, minute]); // eslint-disable-line react-hooks/exhaustive-deps
+    return { ...baseQuote, fare: fareAt(baseQuote.fare, settings, at, pax) };
+  }, [baseQuote, when, laterDay, laterTime, settings, minute, pax]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const rewardsLeft = +(rewards?.available ?? 0);
   const discPct = promo ? promo.percent : useReward && rewardsLeft > 0 ? +(rewards?.pct ?? 0) : 0;
@@ -616,7 +616,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
           </div><p className="tiny muted" style={{ margin: '6px 2px 0' }}>The driver will call them on arrival. You can share the live trip with them on WhatsApp.</p></>}
         </div>
         <div className="pax">
-          <div><div className="small" style={{ fontWeight: 800 }}>Passengers</div><div className="tiny muted">{pax <= 2 ? 'Small' : pax <= 4 ? 'Medium' : 'Van'} car or bigger</div></div>
+          <div><div className="small" style={{ fontWeight: 800 }}>Passengers</div><div className="tiny muted">{pax <= 2 ? 'Small' : pax <= 4 ? 'Medium' : 'Van'} car or bigger{+(settings.van_fare_pct ?? 0) > 0 && pax >= +(settings.van_from_pax ?? 5) ? ' · bigger car, higher price' : ''}</div></div>
           <div className="stepper"><button aria-label="Fewer passengers" disabled={pax <= 1} onClick={() => setPax(pax - 1)}>−</button><b>{pax}</b><button aria-label="More passengers" disabled={pax >= 6} onClick={() => setPax(pax + 1)}>+</button></div>
         </div>
         {settings.womens_comfort && (

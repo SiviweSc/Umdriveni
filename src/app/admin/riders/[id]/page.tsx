@@ -89,8 +89,8 @@ export default function RiderProfilePage() {
       </div>
 
       {r0.face_path && <div className="panel" style={{ marginTop: 12 }}><div className="row" style={{ gap: 14, alignItems: 'center' }}>
-        <RiderFace path={r0.face_path} className="rider-face" />
-        <div className="grow small"><b>Safety selfie</b> · taken {r0.face_at ? when(r0.face_at) : ''}{r0.face_live ? ' with the blink check' : ' without the blink check (camera only): check it by eye'}. Only drivers on this rider&apos;s trips and the office see it.</div>
+        <RiderFace path={r0.face_path} className="rider-face lg" caption={`${r0.full_name ?? 'Rider'} · safety selfie`} />
+        <div className="grow small"><b>Safety selfie</b> · taken {r0.face_at ? when(r0.face_at) : ''}{r0.face_live ? ' with the blink check' : ' without the blink check (camera only): check it by eye'}. Only drivers on this rider&apos;s trips and the office see it. <b>Click the photo to see it full size.</b></div>
         <button className="btn sm ghost" onClick={async () => { if (!confirm('Ask this rider to take a new safety selfie? They can\'t book until they do.')) return; const { error: e } = await supabase().rpc('reset_face_photo', { p_rider: r0.id }); if (e) return toast(errorText(e), true); toast('Selfie cleared'); reload(); }}>Ask for a new selfie</button>
       </div></div>}
 

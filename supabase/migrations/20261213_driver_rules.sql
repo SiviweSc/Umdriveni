@@ -1,5 +1,0 @@
--- v45.2 driver rules (applied live via MCP as driver_rules, driver_rules_online_since, driver_ping)
--- settings: min_daily_trips (2), min_trips_days ({1..7}), offline_after_missed (2), offline_after_idle_min (30)
--- driver_rule_events (missed_requests | idle | below_minimum), RLS: own or office
--- private.rules_offline / rules_on_offer_expired (trigger on ride_offers) / rules_idle_tick (cron */5) / rules_daily_check (cron 21:45 UTC = 23:45 SAST)
--- driver_status.online_since (trigger), public.my_rules(), public.driver_rules_today() (office), public.driver_ping(lat,lng) heartbeat

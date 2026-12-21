@@ -78,7 +78,7 @@ function Heat({ cells, title, note, unit }: { cells: { d: number; h: number; n: 
   );
 }
 
-function List({ title, rows, note, empty = 'Nothing yet.' }: { title: string; rows: { l: string; n: number; sub?: string }[]; note?: string; empty?: string }) {
+function List({ title, rows, note, empty = 'Nothing yet.', action }: { title: string; rows: { l: string; n: number; sub?: string }[]; note?: string; empty?: string; action?: (l: string) => React.ReactNode }) {
   const max = Math.max(1, ...rows.map((r) => r.n));
   return (
     <div className="panel"><h3>{title}</h3>{note && <p className="tiny muted" style={{ margin: '-4px 0 8px' }}>{note}</p>}
@@ -86,6 +86,7 @@ function List({ title, rows, note, empty = 'Nothing yet.' }: { title: string; ro
         <div key={r.l} className="ins-li" title={`${r.l}: ${r.n}`}>
           <span className="ins-li-l">{r.l}{r.sub && <span className="tiny muted"> · {r.sub}</span>}</span>
           <span className="ins-li-bar"><span style={{ width: `${(r.n / max) * 100}%` }} /></span><b>{r.n}</b>
+          {action && <span className="ins-li-act">{action(r.l)}</span>}
         </div>)) : <p className="muted small">{empty}</p>}
     </div>
   );
@@ -155,7 +156,8 @@ export default function InsightsPage() {
       <h3 style={{ margin: '18px 0 8px' }}>What riders are looking for</h3>
       <div className="grid2">
         <List title="Destinations chosen from search" rows={x.top_searches.map((t) => ({ l: t.name, n: t.n }))} />
-        <List title="Searched but not chosen" note="Typed and left without picking a place: often a place we're missing. Add it under Places." rows={x.searched_not_found.map((t) => ({ l: t.q, n: t.n }))} />
+        <List title="Searched but not chosen" note="Typed and left without picking a place: often a place we're missing. Add it under Places." rows={x.searched_not_found.map((t) => ({ l: t.q, n: t.n }))}
+          action={(q) => <a className="link tiny" href={`/admin/places?add=${encodeURIComponent(q)}`}>+ Add to map</a>} />
         <List title="Checked the price, didn't book" note="Trips riders priced in a visit where they didn't book. Average price shown." rows={x.priced_not_booked.map((t) => ({ l: `${t.from ?? '?'} → ${t.to ?? '?'}`, n: t.n, sub: t.fare != null ? `R${t.fare}` : undefined }))} />
         <div className="panel"><h3>Do prices put riders off?</h3>
           <p className="tiny muted" style={{ margin: '-4px 0 8px' }}>Prices checked in each band, and the share of those visits that booked.</p>

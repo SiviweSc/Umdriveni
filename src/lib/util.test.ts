@@ -63,3 +63,13 @@ describe('late-hours fares', () => {
     expect(fareAt(60, { ...s, night_fare_pct: 0 }, sa(23))).toBe(60);
   });
 });
+
+describe('van fares', () => {
+  const s = { van_fare_pct: 25, van_from_pax: 5, night_fare_pct: 30, night_fare_start: 21, night_fare_end: 5 };
+  const day = new Date(Date.UTC(2026, 11, 20, 10)), night = new Date(Date.UTC(2026, 11, 20, 21));
+  it('charges more for 5+ passengers, then adds late hours', () => {
+    expect(fareAt(60, s, day, 4)).toBe(60);
+    expect(fareAt(60, s, day, 5)).toBe(75);
+    expect(fareAt(60, s, night, 6)).toBe(98);
+  });
+});
