@@ -6,7 +6,7 @@ export type Role = 'rider' | 'driver' | 'admin' | 'partner' | 'ops';
 export type RideStatus = 'scheduled' | 'requested' | 'accepted' | 'arrived' | 'in_progress' | 'completed' | 'cancelled';
 
 export interface Profile {
-  gender?: 'female' | 'male' | null;
+  gender?: 'female' | 'male' | 'other' | null;
   women_comfort?: boolean;
   trusted_contacts?: { name: string; phone: string }[];
   id: string;
@@ -40,6 +40,13 @@ export interface Profile {
   face_path?: string | null;
   face_at?: string | null;
   face_live?: boolean | null;
+  /** optional ID or passport photo (bucket rider-ids): only the office sees it */
+  id_doc_path?: string | null;
+  id_doc_type?: 'id' | 'passport' | null;
+  id_status?: 'pending' | 'verified' | 'rejected' | null;
+  id_submitted_at?: string | null;
+  id_reviewed_at?: string | null;
+  id_note?: string | null;
 }
 
 export interface Region {
@@ -329,3 +336,5 @@ export interface DriverContract {
   signature: string;
   signed_at: string;
 }
+
+export type InboxMessage = { id: string; title: string; body: string; image_url: string | null; link_url: string | null; link_label: string | null; created_at: string; read: boolean };

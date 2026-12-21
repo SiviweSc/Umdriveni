@@ -1,4 +1,5 @@
 'use client';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { useAdmin } from '@/lib/admin-context';
@@ -78,6 +79,7 @@ export default function RiderProfilePage() {
               {noShows > 0 && <span className="pill amber">{noShows} no-show{noShows > 1 ? 's' : ''}</span>}
               {r0.ref_code && <span className="pill">Invite code {r0.ref_code}</span>}
               {phoneVerified(r0) ? <span className="pill green">Number verified</span> : <span className="pill amber">Number not verified</span>}
+              {r0.id_status === 'verified' ? <span className="pill green">ID checked</span> : r0.id_status === 'pending' ? <span className="pill amber">ID to check</span> : r0.id_status === 'rejected' ? <span className="pill red">ID rejected</span> : null}
               {r0.face_path ? <span className="pill green">Safety selfie{r0.face_live ? ' · live check' : ' · no live check'}</span> : <span className="pill amber">No safety selfie</span>}
             </div>
           </div>
@@ -88,6 +90,7 @@ export default function RiderProfilePage() {
         </div>
       </div>
 
+      {r0.id_doc_path && <IdDocPanel rider={r0} onChange={reload} />}
       {r0.face_path && <div className="panel" style={{ marginTop: 12 }}><div className="row" style={{ gap: 14, alignItems: 'center' }}>
         <RiderFace path={r0.face_path} className="rider-face lg" caption={`${r0.full_name ?? 'Rider'} · safety selfie`} />
         <div className="grow small"><b>Safety selfie</b> · taken {r0.face_at ? when(r0.face_at) : ''}{r0.face_live ? ' with the blink check' : ' without the blink check (camera only): check it by eye'}. Only drivers on this rider&apos;s trips and the office see it. <b>Click the photo to see it full size.</b></div>
@@ -159,5 +162,38 @@ export default function RiderProfilePage() {
         </tbody></table>
       </div>
     </>
+  );
+}
+
+/** The rider's ID or passport photo (private bucket rider-ids): view it full size, then accept or reject. */
+function IdDocPanel({ rider, onChange }: { rider: Profile; onChange: () => void }) {
+  const toast = useToast();
+  const [url, setUrl] = useState<string | null>(null), [big, setBig] = useState(false);
+  useEffect(() => {
+    supabase().storage.from('rider-ids').createSignedUrl(rider.id_doc_path!, 600).then(({ data }) => setUrl(data?.signedUrl ?? null));
+  }, [rider.id_doc_path]);
+  const review = async (ok: boolean) => {
+    let note: string | null = null;
+    if (!ok) { note = prompt('Why? The rider sees this (e.g. "Photo is blurry", "Name doesn\'t match")', 'The photo is not clear. Please send a sharp photo of the whole document.'); if (note === null) return; }
+    else if (!confirm(`Accept ${rider.full_name}'s ${rider.id_doc_type === 'passport' ? 'passport' : 'ID'}? Check the name matches and the face matches the safety selfie.`)) return;
+    const { error: e } = await supabase().rpc('review_id_doc', { p_rider: rider.id, p_ok: ok, p_note: note });
+    if (e) return toast(errorText(e), true);
+    toast(ok ? 'ID accepted. The rider was told in their Inbox' : 'ID rejected. The rider was told in their Inbox'); onChange();
+  };
+  return (
+    <div className="panel" style={{ marginTop: 12 }}><div className="row" style={{ gap: 14, alignItems: 'center', flexWrap: 'wrap' }}>
+      {url ? <button type="button" className="face-btn" onClick={() => setBig(true)} title="Click to view full size"><img className="rider-face lg" src={url} alt="ID document" /></button> : <div className="rider-face lg" />}
+      <div className="grow small"><b>{rider.id_doc_type === 'passport' ? 'Passport' : 'ID document'}</b> · sent {rider.id_submitted_at ? when(rider.id_submitted_at) : ''}
+        {rider.id_status === 'verified' && <> · <b style={{ color: '#1D6B3C' }}>accepted</b></>}{rider.id_status === 'rejected' && <> · <b style={{ color: '#B3261E' }}>rejected</b>{rider.id_note ? `: ${rider.id_note}` : ''}</>}
+        <div className="tiny muted">Only the office can see this. Check that the name matches and the face matches the safety selfie. <b>Click the photo to see it full size.</b></div></div>
+      {rider.id_status === 'pending' && <div className="row" style={{ gap: 8 }}>
+        <button className="btn sm" onClick={() => review(true)}>Accept</button><button className="btn sm ghost" onClick={() => review(false)}>Reject</button></div>}
+      {rider.id_status === 'verified' && <button className="btn sm ghost" onClick={() => review(false)}>Undo: reject</button>}
+    </div>
+    {big && url && <div className="face-zoom" role="dialog" aria-modal="true" onClick={() => setBig(false)}>
+      <button type="button" className="face-zoom-x" aria-label="Close" onClick={() => setBig(false)}>✕</button>
+      <img src={url} alt="ID document, full size" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 'min(94vw, 1000px)' }} />
+      <p>{rider.full_name} · {rider.id_doc_type === 'passport' ? 'passport' : 'ID'} · click outside to close</p></div>}
+    </div>
   );
 }

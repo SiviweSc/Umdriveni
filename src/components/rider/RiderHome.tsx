@@ -21,6 +21,7 @@ import { SearchScreen } from './SearchScreen';
 import { SlideToAccept } from './Slide';
 import { RideView, type ChangeTx, type Party, NoDrivers, type Supply } from './RideView';
 import { HelpCentre } from './HelpCentre';
+import { IdentitySheet, InboxSheet, useInbox } from './Identity';
 import { InviteSheet, loadPromos, PosterPopup, ProfileSheet, RiderMenu, TripsSheet, WalletSheet, ZiKipani } from './Extras';
 import { SosButton, SosSheet } from '@/components/Sos';
 import { ACTIVE_ORDER, DrinksPromo, Eats, OrderTracker, ShopCard, useShop, type Order } from './Shop';
@@ -92,7 +93,8 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const [changes, setChanges] = useState<ChangeTx[]>([]);
   const [chatFor, setChatFor] = useState<{ ride: Ride; name?: string | null } | null>(null);
   const [help, setHelp] = useState<{ ride: Ride | null } | null>(null);
-  const [sheet, setSheet] = useState<'menu' | 'trips' | 'wallet' | 'invite' | 'profile' | 'zk' | null>(null);
+  const [sheet, setSheet] = useState<'menu' | 'trips' | 'wallet' | 'invite' | 'profile' | 'zk' | 'inbox' | 'identity' | null>(null);
+  const inbox = useInbox(sheet === 'menu');
   const [promos, setPromos] = useState<Promo[]>([]);
   const [me, setMe] = useState<{ lat: number; lng: number } | null>(null);
   const [notif, setNotif] = useState(true);
@@ -663,7 +665,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       {shopOpen && <Eats at={pickup ? { lat: pickup.lat, lng: pickup.lng, name: pickup.name } : null} onClose={() => setShopOpen(false)}
         onPaid={() => { setShopOpen(false); toast('Order placed'); loadOrders(); }} />}
       <div className="float-top">
-        <button className="circle" aria-label="Menu" onClick={() => setSheet('menu')}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h16" /></svg></button>
+        <button className="circle menu-btn" aria-label={inbox.unread ? `Menu, ${inbox.unread} new message${inbox.unread === 1 ? '' : 's'}` : 'Menu'} onClick={() => setSheet('menu')}>{inbox.unread > 0 && <i className="acct-dot menu-dot" />}<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M4 7h16M4 12h16M4 17h16" /></svg></button>
         <div className="title-chip">Book a ride</div>
         <button className="circle" aria-label="My location" onClick={() => gps !== 'busy' && useMyLocation()}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></svg></button>
       </div>
@@ -685,15 +687,16 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
           if (dropoff && regionOf(dropoff, regions)?.id !== g.id) setDropoff(null);
           setQuote(null); mapRef.current?.map.setView([+g.center_lat, +g.center_lng], 14);
         }} />}
-      {sheet === 'menu' && <RiderMenu name={profile.full_name} onClose={() => setSheet(null)} items={[
-        ['trips', 'My trips', () => setSheet('trips')],
-        ['wallet', `Wallet${wallet.balance ? ` · ${money2(wallet.balance)}` : ''}`, () => setSheet('wallet')],
-        ['gift', `Invite friends${rewardsLeft ? ` · ${rewardsLeft} discount${rewardsLeft === 1 ? '' : 's'} ready` : ''}`, () => setSheet('invite')],
+      {sheet === 'menu' && <RiderMenu profile={profile} onClose={() => setSheet(null)} onProfile={() => setSheet('profile')} tiles={[
         ['help', 'Help', () => setHelp({ ride: null })],
-        ['sos', 'SOS: call emergency services', () => setSosOpen(true)],
+        ['wallet', wallet.balance ? `Wallet · ${money2(wallet.balance)}` : 'Wallet', () => setSheet('wallet')],
+        ['shield', 'Safety', () => setSosOpen(true)],
+        ['post', inbox.unread ? `Inbox · ${inbox.unread}` : 'Inbox', () => setSheet('inbox'), inbox.unread > 0],
+      ]} onIdentity={() => setSheet('identity')} items={[
+        ['trips', 'My trips', () => setSheet('trips')],
+        ['gift', `Invite friends${rewardsLeft ? ` · ${rewardsLeft} discount${rewardsLeft === 1 ? '' : 's'} ready` : ''}`, () => setSheet('invite')],
         ...(!notif ? [['bell', 'Turn on notifications', () => enableNotifications().then(() => setNotif(notificationsOn()))] as [IconName, string, () => void]] : []),
         ['events', `Zi Kipani · what's on${promos.length ? ` (${promos.length})` : ''}`, () => setSheet('zk')],
-        ['user', 'My profile', () => setSheet('profile')],
         ...(install ? [['install', 'Install Umdriveni app', () => { install.prompt(); setInstall(null); }] as [IconName, string, () => void]]
           : iosNotInstalled ? [['install', 'Install: tap Share → Add to Home Screen', () => {}] as [IconName, string, () => void]] : []),
         ['car', 'Apply to drive', () => { location.href = '/apply'; }],
@@ -702,7 +705,10 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       ]} />}
       {sheet === 'trips' && <TripsSheet riderId={profile.id} onClose={() => setSheet(null)} onHelp={(r) => { setSheet(null); setHelp({ ride: r }); }} />}
       {sheet === 'wallet' && <WalletSheet userId={profile.id} onClose={() => setSheet(null)} onChanged={() => { loadWallet(); loadChanges(); }} />}
-      {sheet === 'profile' && <ProfileSheet profile={profile} onClose={() => setSheet(null)} onSaved={(x) => setProfile((p) => ({ ...p, ...x }))} />}
+      {sheet === 'profile' && <ProfileSheet profile={profile} onClose={() => setSheet(null)} onSaved={(x) => setProfile((p) => ({ ...p, ...x }))} onIdentity={() => setSheet('identity')} />}
+      {sheet === 'inbox' && <InboxSheet list={inbox.list} onRead={inbox.markRead} onClose={() => setSheet(null)} />}
+      {sheet === 'identity' && <IdentitySheet uid={profile.id} state={{ status: profile.id_status ?? null, note: profile.id_note ?? null }}
+        onDone={() => setProfile((p) => ({ ...p, id_status: 'pending', id_note: null }))} onClose={() => setSheet(null)} />}
       {sheet === 'zk' && <ZiKipani list={promos} me={me ?? pickup} onRide={rideTo} onInvite={() => setSheet('invite')} onClose={() => setSheet(null)} />}
       {profile.role !== 'admin' && <PosterPopup onRide={rideTo} onInvite={() => setSheet('invite')} />}
       {sheet === 'invite' && <InviteSheet towns={towns} onClose={() => { setSheet(null); loadRewards(); }} />}

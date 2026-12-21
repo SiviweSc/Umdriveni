@@ -491,6 +491,15 @@ Riders choose **Card** or **Cash** when booking. Card riders pay the final fare 
 - **Book for later**: "When? Now / Later" on the booking screen (today + 6 days, every 15 min from 05:00 to 22:45, at least 30 min ahead; max 3 booked rides, none within 30 min of each other). `request_ride(..., p_scheduled_for)` saves status `scheduled` with `scheduled_for` and the fixed price; no driver or office alerts yet (`rides_notify` now uses the inserted status). `private.release_scheduled()` (cron every minute) turns rides due within 15 min into normal requests (`requested_at = now()`, dispatch starts, office alerted, rider told "Finding your driver for your 07:30 ride"); the open app switches to the trip. Riders see "Booked for later" on the home screen with Cancel (free; wallet money returned by the existing trigger). The dispatch console (/go → Requests) lists booked rides.
 - **Driver ratings**: `ride_party` now returns `driver_rating`, `driver_ratings`, `driver_trips` (completed real trips; ratings riders gave). The rider's driver card shows the stars, e.g. ★★★★★ 4.8 (23) · 61 trips, or "New driver" until 3 ratings.
 
+## v49.1 — Rider Inbox, optional ID verification
+- **Inbox:** the office sends messages (title, text, optional picture and button) to all riders, one town or one rider from Admin → Rider inbox (`inbox_messages`, `inbox_reads`, `my_inbox()`, `inbox_read()`, `inbox_stats()`). Riders see an Inbox tile with a red dot (also on the menu button) until read.
+- **Verify your identity (optional):** Account → "Verify your identity" or Personal info → Identity verification. Riders choose SA ID or passport and send a photo (private bucket `rider-ids`, office only; `submit_id_doc`). The office accepts or rejects on the rider's page (`review_id_doc`), which also tells the rider in their Inbox. Accepted riders get "ID checked" (account chips, driver's rider line).
+
+## v49.0 — Rider account like Uber, gender, Verified badge
+- The rider menu is now an Account screen: name, rating, **Verified** badge (number confirmed by SMS + safety selfie), photo; tiles for Help, Wallet, Safety · SOS, My trips; "Manage your account"; a "Get verified" card while something is missing; then the rest of the menu. `my_rider_summary()`.
+- Personal info: big photo, name, **gender** (Woman / Man / Other / Prefer not to say; `profiles_gender_check`), phone with a green tick when verified, email, safety selfie status, password.
+- Drivers see "✓ Verified" on the rider's line (`rider_badge.verified`).
+
 ## v48.6 — Dark selfies are refused
 - The safety selfie measures the light on the face (or the whole picture when the face check isn't available). Too dark (average brightness under 70/255), too bright (over 235) or flat (covered lens) → the photo isn't taken and the rider is told to find light. `lightOf()` in `SafetySelfie.tsx`.
 

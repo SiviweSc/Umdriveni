@@ -13,7 +13,7 @@ import { useToast } from '@/components/Toast';
 export type TripRide = RideFull & { pay_status: string; paid_amount: number | null; wallet_applied: number; approach_km?: number };
 const discLabel = (r: TripRide) => (r.discount_kind === 'promo' ? `promo ${r.discount_code}` : 'invite reward');
 export type Party = { rider_name: string; rider_phone: string; rider_photo: string; for_name: string; for_phone: string };
-export type Badge = { first_name: string; photo: string; rating: number | null; ratings: number; trips: number; no_shows: number; face?: string | null; face_at?: string | null };
+export type Badge = { first_name: string; photo: string; rating: number | null; ratings: number; trips: number; no_shows: number; face?: string | null; face_at?: string | null; verified?: boolean; id_checked?: boolean };
 
 // the rider's private safety selfie: a short-lived link, only for the driver on (or offered) their trip
 const faceCache = new Map<string, string>();
@@ -54,6 +54,7 @@ export function BadgeLine({ b }: { b?: Badge }) {
   if (!b) return null;
   return (
     <>
+      {b.verified && <><span style={{ color: '#1D6B3C', fontWeight: 800 }}>✓ Verified{b.id_checked ? ' · ID checked' : ''}</span> · </>}
       {b.rating ? <><span style={{ color: '#B7791F', fontWeight: 800 }}>★ {b.rating}</span> ({b.ratings})</> : <span className="muted">New rider</span>}
       {b.trips ? <> · {b.trips} trip{b.trips > 1 ? 's' : ''}</> : null}
       {b.no_shows ? <> · <span style={{ color: '#B3261E', fontWeight: 800 }}>{b.no_shows} no-show{b.no_shows > 1 ? 's' : ''}</span></> : null}

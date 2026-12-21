@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /*?trip=
+Disallow: /admin
+Disallow: /driver
+Disallow: /ride
+
+Sitemap: https://www.umdriveni.app/sitemap.xml
