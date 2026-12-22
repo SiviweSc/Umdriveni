@@ -12,8 +12,10 @@ const PASS_REASONS = ['Too far', 'On a break', 'Car problem', 'Busy with somethi
  * A trip offered to this driver alone (auto-dispatch). Rings until answered. Accept takes it;
  * "Pass to another driver" sends it to the next nearest driver straight away. If the time runs out it moves on by itself.
  */
-export function OfferSheet({ ride, me, busy, onAccept, onPass }: {
+export function OfferSheet({ ride, me, busy, onAccept, onPass, after }: {
   ride: TripRide; me: { lat: number; lng: number } | null; busy: boolean;
+  /** offered as a NEXT trip while driving one: where the current trip drops off */
+  after?: { lat: number; lng: number; address: string } | null;
   onAccept: () => void; onPass: (reason: string) => void;
 }) {
   const end = ride.offer_expires_at ? +new Date(ride.offer_expires_at) : Date.now() + 60000;
@@ -39,11 +41,12 @@ export function OfferSheet({ ride, me, busy, onAccept, onPass }: {
         <div className="offer-top">
           <div className="offer-ring" style={{ ['--p' as string]: pct }}><span>{mmss}</span><small>{left >= 60 ? "min" : "sec"}</small></div>
           <div className="grow">
-            <div className="tiny" style={{ fontWeight: 800, color: 'var(--green)', letterSpacing: '.04em' }}>{(ride as { kind?: string }).kind === 'delivery' ? '🍹 DELIVERY FOR YOU' : 'TRIP FOR YOU'}</div>
+            <div className="tiny" style={{ fontWeight: 800, color: 'var(--green)', letterSpacing: '.04em' }}>{after ? 'NEXT TRIP FOR YOU' : (ride as { kind?: string }).kind === 'delivery' ? '🍹 DELIVERY FOR YOU' : 'TRIP FOR YOU'}</div>
             <div className="offer-fare">{money(ride.est_fare)}</div>
             <div className="small muted">{away != null ? `${away < 1 ? `${Math.round(away * 1000)} m` : `${away.toFixed(1)} km`} to the pickup · ` : ''}{Number(ride.est_distance_km).toFixed(1)} km trip · {ride.payment_method === 'card' ? 'card' : 'cash'}</div>
           </div>
         </div>
+        {after && <div className="notice" style={{ margin: '0 0 10px' }}><b>After your current trip.</b> This pickup is {distKm(after, { lat: ride.pickup_lat, lng: ride.pickup_lng }).toFixed(1)} km from your drop-off ({after.address}). Finish that trip first; the rider is told you&apos;re on your way after it.</div>}
         <div className="offer-route">
           <div><span className="dot g" />{ride.pickup_address}</div>
           <div><span className="dot b" />{ride.dropoff_address}</div>

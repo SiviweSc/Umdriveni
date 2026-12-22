@@ -83,12 +83,12 @@ export default function PlacesPage() {
     toast('Place deleted'); if (editId === p.id) reset(); reload();
   }
 
-  const shown = (data ?? []).filter((p) => (!type || p.category === type) && `${p.name} ${p.aliases} ${p.category}`.toLowerCase().includes(q.toLowerCase()));
+  const shown = (data ?? []).filter((p) => (!type || (type === '__riders' ? !!p.added_by : p.category === type)) && `${p.name} ${p.aliases} ${p.category}`.toLowerCase().includes(q.toLowerCase()));
   const circles = a.regions.filter((r) => !a.region || r.id === a.region).map((r) => ({ lat: r.center_lat, lng: r.center_lng, km: r.radius_km }));
   return (
     <>
       <h2>Places · {a.regionLabel} <span className="pill">{data?.length ?? '…'}</span></h2>
-      <p className="muted small" style={{ margin: '-10px 0 16px' }}>Riders can search these by name (for example &quot;KFC&quot; or &quot;plaza&quot;) and only see places in their own town. Quick picks show as one-tap shortcuts when booking.</p>
+      <p className="muted small" style={{ margin: '-10px 0 16px' }}>Riders can search these by name (for example &quot;KFC&quot; or &quot;plaza&quot;) and only see places in their own town. Quick picks show as one-tap shortcuts when booking. Riders can also add missing places while booking; they show here as <b>Added by driver</b>. Only you can edit or delete places.</p>
       <ErrorNote text={error} />
       <div className="places-grid">
         <div className="panel" style={{ margin: 0 }}>
@@ -114,13 +114,13 @@ export default function PlacesPage() {
           <h3>Saved places ({shown.length})</h3>
           <div className="row" style={{ gap: 8, marginBottom: 10 }}>
             <input className="input" placeholder="Filter by name…" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Filter places" />
-            <select className="input" style={{ maxWidth: 190 }} value={type} onChange={(e) => setType(e.target.value)} aria-label="Type"><option value="">All types</option>{PLACE_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
+            <select className="input" style={{ maxWidth: 190 }} value={type} onChange={(e) => setType(e.target.value)} aria-label="Type"><option value="">All types</option><option value="__riders">Added by drivers ({(data ?? []).filter((p) => p.added_by).length})</option>{PLACE_TYPES.map((t) => <option key={t}>{t}</option>)}</select>
           </div>
           {loading && !data ? <Loading /> : (
             <table><thead><tr><th>Name</th><th>Type</th><th>Quick pick</th><th /></tr></thead><tbody>
               {shown.slice(0, 400).map((p) => (
                 <tr key={p.id} className={editId === p.id ? 'sel' : ''}>
-                  <td><b>{p.name}</b>{p.aliases && <div className="tiny muted">{p.aliases}</div>}{!p.active && <span className="pill red"> Hidden</span>}</td>
+                  <td><b>{p.name}</b>{p.aliases && <div className="tiny muted">{p.aliases}</div>}{!p.active && <span className="pill red"> Hidden</span>}{p.added_by && <div className="tiny muted"><span className="tag-rider" style={{ marginLeft: 0 }}>Added by driver</span> {p.added_by_name} · {new Date(p.created_at).toLocaleDateString('en-ZA')}</div>}</td>
                   <td className="small">{p.category}</td><td>{p.popular ? '✓' : ''}</td>
                   <td className="row" style={{ gap: 6, justifyContent: 'flex-end' }}><button className="btn sm ghost" onClick={() => edit(p)}>Edit</button>{a.isOwner && <button className="btn sm ghost" onClick={() => remove(p)}>Delete</button>}</td>
                 </tr>

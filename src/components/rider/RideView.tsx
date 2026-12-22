@@ -217,7 +217,8 @@ export function RideView({ ride, supply = null, party, profile, cards, onCards, 
   </>;
 
   const idx = ['requested', 'accepted', 'arrived', 'in_progress'].indexOf(r.status);
-  const eta = party?.driver_lat != null && party.driver_lng != null && ['accepted', 'in_progress'].includes(r.status)
+  const finishing = r.status === 'accepted' && !!r.queued_after; // the driver is finishing another trip nearby first
+  const eta = !finishing && party?.driver_lat != null && party.driver_lng != null && ['accepted', 'in_progress'].includes(r.status)
     ? `ETA ${etaMins({ lat: party.driver_lat, lng: party.driver_lng }, r.status === 'accepted' ? { lat: r.pickup_lat, lng: r.pickup_lng } : { lat: r.dropoff_lat, lng: r.dropoff_lng })} min ${r.status === 'accepted' ? 'away' : 'to drop-off'}` : '';
   const wl = <>{disc > 0 && <div className="tiny" style={{ marginTop: 2 }}>{money(disc)} off ({discLabel(r)}).</div>}{w > 0 && <div className="tiny" style={{ marginTop: 2 }}>{money2(w)} already paid from your wallet.</div>}</>;
   let payPanel = null;
@@ -244,7 +245,8 @@ export function RideView({ ride, supply = null, party, profile, cards, onCards, 
     <div className="steps">{[0, 1, 2, 3].map((i) => <span key={i} className={i <= idx ? 'on' : r.status === 'requested' && i === idx + 1 ? 'next' : ''} />)}</div>
     {r.status === 'requested' && <Searching since={r.requested_at} quiet={!!supply && !supply.online} />}
     {r.status === 'requested' && <NoDrivers supply={supply} />}
-    <h2 style={{ marginTop: 10 }}>{r.status === 'requested' ? (supply && !supply.online ? 'Waiting for a driver to come online…' : 'Looking for a nearby car…') : r.status === 'arrived' ? 'Your driver is outside' : r.status === 'in_progress' ? 'Enjoy the ride' : 'Your driver is coming'}</h2>
+    <h2 style={{ marginTop: 10 }}>{r.status === 'requested' ? (supply && !supply.online ? 'Waiting for a driver to come online…' : 'Looking for a nearby car…') : r.status === 'arrived' ? 'Your driver is outside' : r.status === 'in_progress' ? 'Enjoy the ride' : finishing ? 'Your driver is finishing a trip nearby' : 'Your driver is coming'}</h2>
+    {finishing && <div className="notice finishing"><Icon name="clock" size={18} /><span>Your driver is dropping off another rider close to you and will come <b>straight to you after that</b>. Your trip and price are confirmed. We&apos;ll update this screen when they&apos;re on the way.</span></div>}
     {r.status === 'arrived' && waitRule && waitRule.perMin > 0 && <WaitClock arrivedAt={r.arrived_at ?? null} rule={waitRule} />}
     {party?.driver_name && <SafetyCard r={r} party={party} pin={pin} eta={eta} unread={unread} onChat={onChat} />}
     <WomenWait r={r} />

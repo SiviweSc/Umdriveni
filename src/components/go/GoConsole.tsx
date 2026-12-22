@@ -27,7 +27,7 @@ type Person = Pick<Profile, 'id' | 'full_name' | 'phone' | 'region' | 'is_test'>
 interface Offer { id: string; ride_id: string; driver_id: string; status: string; expires_at: string }
 interface Data {
   waiting: Ride[]; booked: Ride[]; trips: Ride[]; drivers: Person[]; riders: Map<string, Person>; cars: Map<string, Vehicle>;
-  status: Map<string, DriverStatus>; busy: Map<string, Ride>; offers: Map<string, Offer>; regions: { id: string; name: string }[];
+  status: Map<string, DriverStatus>; busy: Map<string, Ride>; next: Set<string>; offers: Map<string, Offer>; regions: { id: string; name: string }[];
   rules: Map<string, DayRules>; minTrips: number;
 }
 type DayRules = { driver_id: string; trips_today: number; offers_today: number; missed_today: number; offline_events_today: number; warnings_7d: number };
@@ -144,7 +144,9 @@ function Console({ me }: { me: Profile }) {
       waiting, booked, trips, drivers: drv.data ?? [], riders: new Map(riders.map((p) => [p.id, p])),
       cars: new Map((cars.data ?? []).filter((v) => v.driver_id).map((v) => [v.driver_id as string, v])),
       status: new Map((st.data ?? []).map((s) => [s.driver_id, s])),
-      busy: new Map(trips.filter((t) => t.driver_id).map((t) => [t.driver_id!, t])),
+      // a driver's current trip (not a lined-up next one); `next` = drivers who already have a next trip
+      busy: new Map(trips.filter((t) => t.driver_id && !t.queued_after).map((t) => [t.driver_id!, t])),
+      next: new Set(trips.filter((t) => t.driver_id && t.queued_after).map((t) => t.driver_id!)),
       offers: new Map((off.data ?? []).map((o) => [o.ride_id, o])), regions: regs.data ?? [],
       rules: new Map(((rl.data as DayRules[] | null) ?? []).map((x) => [x.driver_id, x])), minTrips: set.data?.min_daily_trips ?? 2,
     });
@@ -321,7 +323,9 @@ function PickDriver({ r, data, onPick, onClose }: { r: Ride; data: Data; onPick:
     .map((d) => {
       const st = data.status.get(d.id), car = data.cars.get(d.id);
       const km = st?.lat != null && st?.lng != null ? distKm(pickup, { lat: st.lat, lng: st.lng }) : null;
-      return { d, st, car, km, busy: data.busy.get(d.id), fits: !!car && (car.seats ?? 4) >= (r.passengers ?? 1), women: !r.women_only || d.gender === 'female' };
+      const b = data.busy.get(d.id), canNext = !!b && b.status === 'in_progress' && !data.next.has(d.id);
+      const viaKm = b && canNext && km != null ? distKm({ lat: b.dropoff_lat, lng: b.dropoff_lng }, pickup) : null;
+      return { d, st, car, km: canNext && viaKm != null ? viaKm : km, busy: b, canNext, fits: !!car && (car.seats ?? 4) >= (r.passengers ?? 1), women: !r.women_only || d.gender === 'female' };
     })
     .sort((a, b) => Number(!!b.st?.online && !b.busy) - Number(!!a.st?.online && !a.busy) || (a.km ?? 999) - (b.km ?? 999));
   return (
@@ -330,11 +334,11 @@ function PickDriver({ r, data, onPick, onClose }: { r: Ride; data: Data; onPick:
         <h3 style={{ fontSize: 19 }}>Assign a driver</h3>
         <p className="tiny muted" style={{ margin: '2px 0 10px' }}>{r.pickup_address} → {r.dropoff_address} · {money(r.est_fare)} · {r.passengers} pax{r.women_only ? ' · asks for a female driver' : ''}</p>
         <div className="go-pick-list">
-          {list.length ? list.map(({ d, st, car, km, busy, fits, women }) => {
-            const why = busy ? `Busy · ${STAGE[busy.status]}` : !car ? 'No active car' : !fits ? `Car too small (${car.seats} seats)` : '';
+          {list.length ? list.map(({ d, st, car, km, busy, canNext, fits, women }) => {
+            const why = busy && !canNext ? `Busy · ${STAGE[busy.status]}${data.next.has(d.id) ? ' · next trip lined up' : ''}` : !car ? 'No active car' : !fits ? `Car too small (${car.seats} seats)` : '';
             return <button key={d.id} className={`go-pick-row ${st?.online && !why ? '' : 'dim'}`} disabled={!!why} onClick={() => onPick(d)}>
               <span className="grow"><b>{d.full_name}</b>{!women && <span className="tiny" style={{ color: '#B3261E' }}> · not female</span>}
-                <span className="tiny muted" style={{ display: 'block' }}>{car ? `${car.color} ${car.make} ${car.model} · ${car.plate}` : 'No car'}{why ? ` · ${why}` : st?.online ? '' : ' · offline'}</span></span>
+                <span className="tiny muted" style={{ display: 'block' }}>{car ? `${car.color} ${car.make} ${car.model} · ${car.plate}` : 'No car'}{why ? ` · ${why}` : canNext ? ' · on a trip: this becomes their next trip (km from their drop-off)' : st?.online ? '' : ' · offline'}</span></span>
               <span className="go-km">{km != null ? `${km.toFixed(1)} km` : '—'}</span>
             </button>;
           }) : <p className="muted small">No drivers in this area.</p>}

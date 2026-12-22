@@ -303,7 +303,9 @@ function DispatchPanel({ settings }: { settings: Settings }) {
     const secs = Math.round(Number(f.mins) * 60), tries = Math.round(Number(f.tries));
     if (!(secs >= 30 && secs <= 600)) return toast('Time to accept must be between half a minute and 10 minutes', true);
     if (!(tries >= 1 && tries <= 20)) return toast('Drivers to try must be 1 to 20', true);
-    const { error } = await supabase().from('settings').update({ dispatch_mode: mode, offer_seconds: secs, dispatch_max_tries: tries, whatsapp_offers: f.wa === 'on', sms_offers: f.sms === 'on' }).eq('id', 1);
+    const chain = Number(f.chain);
+    if (!(chain >= 0 && chain <= 30)) return toast('Next-trip distance must be 0 to 30 km', true);
+    const { error } = await supabase().from('settings').update({ dispatch_mode: mode, offer_seconds: secs, dispatch_max_tries: tries, chain_km: chain, whatsapp_offers: f.wa === 'on', sms_offers: f.sms === 'on' }).eq('id', 1);
     if (error) return toast(errorText(error), true);
     toast('Trip assignment saved'); a.refresh();
   }
@@ -318,6 +320,8 @@ function DispatchPanel({ settings }: { settings: Settings }) {
         <div className="row wrap" style={{ gap: 10 }}>
           <div><label htmlFor="os">Time to accept (minutes)</label><input id="os" className="input" type="number" name="mins" min={0.5} max={10} step={0.5} defaultValue={(settings.offer_seconds ?? 180) / 60} style={{ width: 140 }} /></div>
           <div><label htmlFor="mt">Drivers to try before opening to all</label><input id="mt" className="input" type="number" name="tries" min={1} max={20} defaultValue={settings.dispatch_max_tries ?? 5} style={{ width: 140 }} /></div>
+          <div><label htmlFor="ck">Next trip: pickup within (km of the drop-off)</label><input id="ck" className="input" type="number" name="chain" min={0} max={30} step={0.5} defaultValue={settings.chain_km ?? 3} style={{ width: 140 }} />
+            <div className="tiny muted" style={{ maxWidth: 280 }}>A driver already driving a trip can be given the next one if it starts this close to where they drop off. The rider is told the driver is finishing a trip nearby. 0 = off.</div></div>
         </div>
         <label className="agree"><input type="checkbox" name="wa" defaultChecked={settings.whatsapp_offers ?? true} /> <span>Also send the driver a WhatsApp message with the trip</span></label>
         <p className="tiny muted" style={{ margin: 0 }}>WhatsApp status: {!wa ? 'no trip offered yet.' : wa.status === 'sent' ? `working (last message ${new Date(wa.at).toLocaleString('en-ZA')}).`

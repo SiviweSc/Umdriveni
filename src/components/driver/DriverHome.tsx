@@ -21,6 +21,7 @@ import { AlertsSheet, TestAlertButton, alertState } from './Alerts';
 import { SignedContract } from '@/components/Contract';
 import { DriverStatements } from './Statements';
 import { BankDetails } from './Bank';
+import { AddPlace } from './AddPlace';
 import { CaseSheet, ChatSheet, HelpSheet, daysLeft, useTripChat, type DriverCase } from './Support';
 import { isSunday, numBalance, payDayText, saDate, type Balance } from '@/lib/statements';
 
@@ -64,6 +65,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   const [me, setMe] = useState<Pt | null>(null);
   const [gpsError, setGpsError] = useState(false);
   const [trip, setTrip] = useState<TripRide | null>(null);
+  const [nextTrip, setNextTrip] = useState<TripRide | null>(null); // a trip lined up after the current one
   const [sosOpen, setSosOpen] = useState(false);
   const [alertsAsk, setAlertsAsk] = useState(false);
   const [party, setParty] = useState<Party | null>(null);
@@ -81,6 +83,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   const [showHelp, setShowHelp] = useState(false);
   // drivers add the bank account Umdriveni pays them into
   const [bankOpen, setBankOpen] = useState(false);
+  const [addPlace, setAddPlace] = useState(false);
   const [hasBank, setHasBank] = useState(true);
   // Monday payment day
   const [payday, setPayday] = useState<Balance | null>(null);
@@ -138,9 +141,12 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
 
   // ---------- loading
   const loadTrip = useCallback(async () => {
-    const { data } = await sb.from('rides').select('*').eq('driver_id', profile.id).in('status', ['accepted', 'arrived', 'in_progress']).limit(1).returns<TripRide[]>();
-    const t = data?.[0] ?? null;
-    setTrip(t);
+    const { data } = await sb.from('rides').select('*').eq('driver_id', profile.id).in('status', ['accepted', 'arrived', 'in_progress']).order('accepted_at').returns<TripRide[]>();
+    const all = data ?? [];
+    const t = all.find((r) => !r.queued_after) ?? all[0] ?? null;
+    const nx = all.find((r) => r.id !== t?.id) ?? null;
+    setTrip(t); setNextTrip(nx);
+    if (nx && !badges[nx.id]) sb.rpc('rider_badge', { p_ride_id: nx.id }).then(({ data: b }) => { const x = (b as Badge[] | null)?.[0]; if (x) setBadges((m) => ({ ...m, [nx.id]: x })); });
     if (t) { const { data: p } = await sb.rpc('ride_party', { p_ride_id: t.id }); setParty(((p as Party[] | null) ?? [])[0] ?? null); } else setParty(null);
     return t;
   }, [sb, profile.id]);
@@ -227,6 +233,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   useEffect(() => {
     const ch = sb.channel('next-driver-feed').on('postgres_changes', { event: '*', schema: 'public', table: 'rides' }, (msg) => {
       const n = msg.new as Partial<TripRide> | undefined;
+      if (n?.id && n.status === 'cancelled') setNextTrip((x) => { if (x?.id === n.id) { toast('Your next rider cancelled'); return null; } return x; });
       setTrip((t) => {
         if (!t || !n || n.id !== t.id) return t;
         if (n.status === 'cancelled') { toast('The rider cancelled this trip' + (n.cancel_reason ? `: ${n.cancel_reason}` : ''), true); memory.set(`cash_${t.id}`, null); return null; }
@@ -286,7 +293,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     const { error } = await sb.rpc('accept_ride', { p_ride_id: id });
     setAccepting(null);
     if (error) { toast(errorText(error), true); return loadOpen(); }
-    toast('Ride accepted: head to the pickup'); await loadTrip(); sendLocation(true);
+    toast(trip ? 'Next trip lined up: finish this trip first, then go to the pickup' : 'Ride accepted: head to the pickup'); await loadTrip(); sendLocation(true);
   }
   async function pass(id: string, reason: string) {
     const { error } = await sb.rpc('pass_ride', { p_ride_id: id, p_reason: reason || null });
@@ -295,7 +302,9 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   }
 
   // ---------- a trip offered to me alone (auto-dispatch)
-  const offered = !trip && online ? open.find((r) => r.dispatch_status === 'auto' && r.offer_driver_id === profile.id && (!r.offer_expires_at || +new Date(r.offer_expires_at) > Date.now() - 2000)) : undefined;
+  // while driving a trip (rider in the car) with nothing lined up, a trip that starts near the drop-off can be offered as the next one
+  const canNext = !trip || (trip.status === 'in_progress' && !nextTrip);
+  const offered = canNext && online ? open.find((r) => r.dispatch_status === 'auto' && r.offer_driver_id === profile.id && (!r.offer_expires_at || +new Date(r.offer_expires_at) > Date.now() - 2000)) : undefined;
   const openToAll = open.filter((r) => r.dispatch_status !== 'auto');
 
   // ---------- what the sheet shows
@@ -306,7 +315,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   else if (!vehicle || editCar || !profile.onboarded) body = <CarStep profile={profile} vehicle={vehicle} onboarding={!profile.onboarded} onCancel={() => setEditCar(false)} onDone={(v) => { setVehicle(v); setEditCar(false); setProfile({ ...profile, onboarded: true }); loadOpen(); }} />;
   else if (!vehicle.is_active) body = <><h2>Hi {first}</h2><div className="notice" style={{ marginTop: 14 }}>Your car ({vehicle.plate}) has been taken off the road by the Umdriveni office. Contact them to get back on the road.</div></>;
   else if (trip) body = <TripView ride={trip} party={party} badge={badges[trip.id]} unread={chatOpen ? 0 : chat.unread} onChat={() => { setChatOpen(true); chat.clear(); }}
-    onChange={(r) => { setTrip(r); if (!r) { loadOpen(); loadEarnings(); loadRules(); } }} onRate={(rideId, name, noShow) => setRate({ rideId, name, noShow })} />;
+    onChange={(r) => { setTrip(r); if (!r) { loadTrip(); loadOpen(); loadEarnings(); loadRules(); } }} onRate={(rideId, name, noShow) => setRate({ rideId, name, noShow })}
+    next={nextTrip ? <NextTripCard ride={nextTrip} badge={badges[nextTrip.id]} /> : null} />;
   else {
     const owe = earn ? earn.todayCash - earn.today : 0;
     body = (
@@ -335,6 +345,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
         {!!earn?.todayTrips && <p className="tiny muted" style={{ marginTop: 8 }}>Cash you kept today {money2(earn.todayCash)}{earn.todayChange ? ` (incl. ${money2(earn.todayChange)} wallet change)` : ''} · {owe >= 0 ? <>hand over to Umdriveni <b>{money2(owe)}</b></> : <>Umdriveni owes you <b>{money2(-owe)}</b></>}</p>}
         {payday && blocked === 0 && (payday.pay_state === 'due_today' || payday.pay_state === 'overdue') && <button className={`week-card ${payday.pay_state === 'overdue' ? 'late' : 'due'}`} onClick={() => setStatement('all')}><Icon name="calendar" size={22} /><span className="grow"><b>{payDayText(payday).title}</b><span className="tiny">Tap to upload your proof of payment</span></span><span>›</span></button>}
         {!hasBank && <button className="week-card" onClick={() => setBankOpen(true)}><Icon name="bank" size={22} /><span className="grow"><b>Add your bank details</b><span className="tiny">So Umdriveni can pay you what it owes you</span></span><span>›</span></button>}
+        <button className="week-card" onClick={() => setAddPlace(true)}><Icon name="pin" size={22} /><span className="grow"><b>Add a place to the map</b><span className="tiny">A shop, village or spot riders can&apos;t find? Pin it</span></span><span>›</span></button>
         {isSunday(saDate()) && !!earn?.weekTrips && <button className="week-card" onClick={() => setStatement('week')}><Icon name="calendar" size={22} /><span className="grow"><b>Your week is done</b><span className="tiny">See your weekly recap and what&apos;s due</span></span><span>›</span></button>}
         <div className="row wrap" style={{ gap: 8, marginTop: 10 }}>
           <button className="btn sm ghost" onClick={() => setStatement('all')}>My statement &amp; payments</button>
@@ -376,7 +387,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       </div>
       <SosButton rideId={trip?.id} who="driver" name={profile.full_name} phone={profile.phone} />
       {alertsAsk && <AlertsSheet onReady={() => toggle(true)} onSkip={() => toggle(true)} onClose={() => setAlertsAsk(false)} />}
-      {offered && <OfferSheet key={`${offered.id}-${offered.offer_expires_at}`} ride={offered} me={me} busy={accepting === offered.id} onAccept={() => accept(offered.id)} onPass={(why) => pass(offered.id, why)} />}
+      {offered && <OfferSheet key={`${offered.id}-${offered.offer_expires_at}`} ride={offered} me={me} busy={accepting === offered.id} onAccept={() => accept(offered.id)} onPass={(why) => pass(offered.id, why)}
+        after={trip ? { lat: trip.dropoff_lat, lng: trip.dropoff_lng, address: trip.dropoff_address } : null} />}
       <div className="mapwrap">
         <LeafletMap className="map" zoomControl={false} center={area ? [area.center_lat, area.center_lng] : [-30.5243, 27.3669]} zoom={14}
           onReady={(map, L) => {
@@ -401,8 +413,21 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       {chatOpen && trip && <ChatSheet rideId={trip.id} me={profile.id} riderName={party?.for_name || party?.rider_name || 'Your rider'} onClose={() => { setChatOpen(false); chat.clear(); }} />}
       {caseShown && <CaseSheet c={caseShown} name={profile.full_name} onClose={() => setCaseOpen(null)} onChanged={loadCases} />}
       {bankOpen && <BankDetails onClose={() => setBankOpen(false)} />}
+      {addPlace && <AddPlace driverId={profile.id} start={meRef.current ?? (area ? { lat: area.center_lat, lng: area.center_lng } : { lat: -30.5243, lng: 27.3669 })} onClose={() => setAddPlace(false)} />}
       {statement && <DriverStatements driverId={profile.id} start={statement} onClose={() => { setStatement(null); setPayTick((x) => x + 1); }} />}
       {rate && <RateRider rideId={rate.rideId} name={rate.name} noShow={rate.noShow} onClose={() => setRate(null)} />}
+    </div>
+  );
+}
+
+/** The trip lined up after the current one: shown on the trip screen so the driver knows where to go next. */
+function NextTripCard({ ride, badge }: { ride: TripRide; badge?: Badge }) {
+  return (
+    <div className="next-trip">
+      <div className="row between"><b><Icon name="flag" size={16} /> Next trip</b><span className="pill">{money(ride.est_fare)} · {ride.payment_method === 'card' ? 'card' : 'cash'}</span></div>
+      <div className="small" style={{ marginTop: 6 }}><b>{badge?.first_name ?? 'Rider'}</b> · {ride.passengers || 1} passenger{(ride.passengers || 1) === 1 ? '' : 's'}</div>
+      <div className="small"><span className="muted">Pickup:</span> {ride.pickup_address}<br /><span className="muted">To:</span> {ride.dropoff_address}</div>
+      <p className="tiny muted" style={{ margin: '6px 0 0' }}>The rider knows you&apos;re finishing this trip first. When you complete it, this one opens with directions to the pickup.</p>
     </div>
   );
 }

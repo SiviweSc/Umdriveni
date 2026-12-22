@@ -65,13 +65,13 @@ export function BadgeLine({ b }: { b?: Badge }) {
 const CANCEL_REASONS = ['The rider is not at the pickup', "I can't reach the rider", 'Problem with my car', "Can't get to the pickup (road / distance)", 'The rider asked me to cancel'];
 
 /** The trip the driver is doing now: go to pickup → arrived → get paid → start → complete. */
-export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onChat }: {
+export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onChat, next }: {
   ride: TripRide; party: Party | null; badge?: Badge;
   onChange: (r: TripRide | null) => void; onRate: (rideId: string, name: string, noShow: boolean) => void;
-  unread?: number; onChat?: () => void;
+  unread?: number; onChat?: () => void; next?: React.ReactNode;
 }) {
-  if (ride.kind === 'delivery') return <DeliveryView ride={ride} onChange={onChange} />;
-  return <RideTrip ride={ride} party={party} badge={badge} onChange={onChange} onRate={onRate} unread={unread} onChat={onChat} />;
+  if (ride.kind === 'delivery') return <><DeliveryView ride={ride} onChange={onChange} />{next}</>;
+  return <><RideTrip ride={ride} party={party} badge={badge} onChange={onChange} onRate={onRate} unread={unread} onChat={onChat} />{next}</>;
 }
 function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: {
   ride: TripRide; party: Party | null; badge?: Badge;

@@ -68,6 +68,7 @@ export interface Settings {
   night_rule?: boolean; night_start?: number; night_end?: number; night_min_day_trips?: number;
   night_fare_pct?: number; night_fare_start?: number; night_fare_end?: number;
   van_fare_pct?: number; van_from_pax?: number;
+  chain_km?: number;
   /** riders must take a live safety selfie before booking */
   face_required?: boolean;
   wait_free_min?: number; wait_per_min?: number; wait_max?: number;
@@ -170,6 +171,8 @@ export interface Ride {
   /** waiting fee charged when the trip started (free minutes, then a rate per minute) */
   wait_fee?: number | null;
   wait_on_account?: boolean;
+  /** a next trip lined up for a driver who is still driving this ride: they come straight after it */
+  queued_after?: string | null;
   dues_collected?: number;
   /** 'auto' = being offered to one driver at a time; 'open' = any driver can accept */
   dispatch_status?: 'auto' | 'open' | null;
@@ -215,6 +218,7 @@ export interface Place {
   popular: boolean;
   active: boolean;
   created_at: string;
+  added_by?: string | null; added_by_name?: string | null;
 }
 
 export interface Promo {
