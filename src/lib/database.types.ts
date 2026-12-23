@@ -61,7 +61,11 @@ export interface Region {
   sort: number;
 }
 
+export interface RideStop { lat: number; lng: number; address: string; added?: 'booking' | 'trip'; at?: string }
+
 export interface Settings {
+  /** added to the fare for each stop (on top of the extra km) */
+  stop_fee?: number;
   id: number;
   /** riders and drivers must confirm their cellphone number by SMS code */
   phone_verify?: boolean;
@@ -122,6 +126,10 @@ export interface Ride {
   payment_method: 'cash' | 'card';
   pickup_address: string;
   dropoff_address: string;
+  /** up to 2 stops between pickup and destination, in order */
+  stops?: RideStop[] | null;
+  /** cash still to collect at the drop-off for a stop added after the trip started */
+  stop_cash_due?: number | null;
   est_distance_km: number;
   est_fare: number;
   final_fare: number | null;
@@ -158,6 +166,7 @@ export interface Ride {
   dropoff_lat: number;
   dropoff_lng: number;
   est_duration_min?: number | null;
+  approach_km?: number | null; approach_min?: number | null; van_pct?: number | null; night_pct?: number | null;
   passengers?: number | null;
   for_name?: string | null;
   for_phone?: string | null;

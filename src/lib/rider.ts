@@ -2,7 +2,7 @@ import type { Region, Ride } from './database.types';
 import { distKm, regionOf } from './util';
 
 /** A point the rider can pick: a place, a pinned spot, their location. */
-export interface Spot { lat: number; lng: number; name: string; icon?: string; sub?: string; category?: string; own?: boolean; popular?: boolean; aliases?: string | null; uses?: number; mine?: boolean }
+export interface Spot { lat: number; lng: number; name: string; icon?: string; sub?: string; category?: string; own?: boolean; popular?: boolean; aliases?: string | null; uses?: number; mine?: boolean; /** set when the pin came from the phone's GPS: how accurate it was, in metres */ acc?: number }
 export interface Quote { km: number; min: number; line: [number, number][]; approachKm: number; approachMin: number; fare: number; /** an active ride's agreed price: never re-priced */ fixed?: boolean }
 export interface Rewards { ref_code: string; pct: number; available: number; used: number; friends: { name: string | null; joined: string; status: 'available' | 'used' | 'void'; void_reason: string | null; seen: boolean }[] }
 

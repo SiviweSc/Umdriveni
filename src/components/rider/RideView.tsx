@@ -132,9 +132,10 @@ function WaitClock({ arrivedAt, rule }: { arrivedAt: string | null; rule: WaitRu
       <div className="tiny">Your driver is waiting. After {rule.free} free minutes it&apos;s {money2(rule.perMin)} a minute{rule.max ? `, up to ${money(rule.max)}` : ''}, paid in cash to your driver.</div></div></div>;
 }
 
-export function RideView({ ride, supply = null, party, profile, cards, onCards, unread, changes, pinOn = false, waitRule, onRide, onChat, onHelp, onDone, onChanges, onProfile }: {
+export function RideView({ ride, supply = null, party, profile, cards, onCards, unread, changes, pinOn = false, waitRule, onRide, onChat, onHelp, onDone, onChanges, onProfile, onAddStop, cardTrip }: {
   ride: Ride; supply?: Supply | null; party: Party | null; profile: Profile; cards: CardGateway; onCards: () => void; unread: number; changes: ChangeTx[]; pinOn?: boolean; waitRule?: WaitRule;
   onRide: (r: Ride) => void; onChat: () => void; onHelp: () => void; onDone: () => void; onChanges: () => void; onProfile?: (p: Partial<Profile>) => void;
+  /** set when the rider may add a stop now (cash trip, fewer than 2 stops) */ onAddStop?: () => void; cardTrip?: boolean;
 }) {
   const payFn = cards.fn;
   const toast = useToast();
@@ -252,7 +253,10 @@ export function RideView({ ride, supply = null, party, profile, cards, onCards, 
     <WomenWait r={r} />
     <div style={{ marginTop: 16 }}>
       <div className="kv"><span>Pickup</span><b>{r.pickup_address}</b></div>
+      {(r.stops ?? []).map((x, i) => <div key={i} className="kv"><span>Stop {i + 1}</span><b>{x.address}</b></div>)}
       <div className="kv"><span>Drop-off</span><b>{r.dropoff_address}</b></div>
+      {onAddStop ? <button className="add-stop" style={{ margin: '4px 0 6px' }} onClick={onAddStop}><Icon name="plus" size={16} /> Add a stop <span className="tiny muted">· the price goes up by the extra km</span></button>
+        : cardTrip && ['requested', 'accepted', 'arrived', 'in_progress'].includes(r.status) && (r.stops?.length ?? 0) < 2 && <p className="tiny muted" style={{ margin: '2px 0 6px' }}>Card trips are paid upfront, so stops can only be added when booking.</p>}
       {r.for_name && <div className="kv"><span>Riding</span><b>{r.for_name} · {r.for_phone}</b></div>}
       <div className="kv"><span>Passengers</span><b>{r.passengers || 1}</b></div>
       <div className="kv"><span>Price</span><b>{disc > 0 && <s className="was">{money(r.est_fare)}</s>} {money(+r.est_fare - disc)}</b></div>

@@ -239,6 +239,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
         if (n.status === 'cancelled') { toast('The rider cancelled this trip' + (n.cancel_reason ? `: ${n.cancel_reason}` : ''), true); memory.set(`cash_${t.id}`, null); return null; }
         if (n.pay_status === 'paid' && t.pay_status !== 'paid') { navigator.vibrate?.([100, 60, 100]); toast(`Card payment received: ${money(n.paid_amount ?? t.est_fare)}. You can start the trip.`); }
         if (n.payment_method === 'cash' && t.payment_method !== 'cash') toast('The rider switched to cash');
+        if (n.stops && n.stops.length > (t.stops?.length ?? 0)) { beep(); navigator.vibrate?.([200, 100, 200]); toast(`Your rider added a stop: ${n.stops[n.stops.length - 1]!.address}. New fare ${money(n.est_fare ?? t.est_fare)}${+(n.stop_cash_due ?? 0) > 0 ? `: collect ${money(n.stop_cash_due!)} more at the drop-off` : ''}.`); }
         return { ...t, ...n } as TripRide;
       });
       loadOpen();
@@ -272,6 +273,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     if (trip) {
       h.L.marker([trip.pickup_lat, trip.pickup_lng], { icon: pinIcon(h.L, 'a') }).addTo(h.layer);
       h.L.marker([trip.dropoff_lat, trip.dropoff_lng], { icon: pinIcon(h.L, 'b') }).addTo(h.layer);
+      (trip.stops ?? []).forEach((x, i) => h.L.marker([x.lat, x.lng], { icon: h.L.divIcon({ className: 'pin-icon s', html: `<b>${i + 1}</b>`, iconSize: [20, 20] }) }).addTo(h.layer));
     } else if (online) open.forEach((r) => h.L.marker([r.pickup_lat, r.pickup_lng], { icon: pinIcon(h.L, 'a') }).addTo(h.layer).bindTooltip(money(r.est_fare)));
   }, [trip, open, online]);
 

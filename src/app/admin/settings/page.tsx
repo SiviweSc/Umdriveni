@@ -14,6 +14,7 @@ import { Loading } from '@/components/ui';
 const FARE_FIELDS: [keyof Settings, string, string, string?][] = [
   ['base_fare', 'Base fare', '0.01'], ['per_km', 'Per kilometre', '0.01'], ['per_min', 'Per minute', '0.01'],
   ['min_fare', 'Minimum fare', '0.01'], ['booking_fee', 'Booking fee', '0.01', 'Optional, added to every trip'],
+  ['stop_fee', 'Stop fee', '1', 'Per stop (riders can add up to 2), on top of the extra km. R0 = km only'],
 ];
 
 export default function SettingsPage() {
@@ -50,7 +51,7 @@ function FaresForm({ settings }: { settings: Settings }) {
   );
   async function save(e: FormEvent) {
     e.preventDefault();
-    const keys: (keyof Settings)[] = ['base_fare', 'per_km', 'per_min', 'min_fare', 'booking_fee', 'commission_pct', 'max_change_credit', 'driver_daily_change_limit', 'night_fare_pct', 'night_fare_start', 'night_fare_end', 'van_fare_pct', 'van_from_pax'];
+    const keys: (keyof Settings)[] = ['base_fare', 'per_km', 'per_min', 'min_fare', 'booking_fee', 'commission_pct', 'max_change_credit', 'driver_daily_change_limit', 'stop_fee', 'night_fare_pct', 'night_fare_start', 'night_fare_end', 'van_fare_pct', 'van_from_pax'];
     const row = Object.fromEntries(keys.map((k) => [k, Number(v[k])]));
     if (row.commission_pct! < Math.max(0, ...a.regions.map((r) => r.partner_share_pct))) return toast('Your commission can\'t be lower than a partner\'s share. Lower the partner share first.', true);
     const { error } = await supabase().from('settings').update({ ...row, updated_at: new Date().toISOString() }).eq('id', 1);

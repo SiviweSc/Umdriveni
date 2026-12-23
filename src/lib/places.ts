@@ -9,22 +9,23 @@ import type { Settings } from './database.types';
 type LL = { lat: number; lng: number };
 
 /** Road route (OpenStreetMap's OSRM). Falls back to a straight line + 30% if the router is down. */
-export async function route(a: LL, b: LL): Promise<{ km: number; min: number; line: [number, number][] }> {
+export async function route(a: LL, b: LL, via: LL[] = []): Promise<{ km: number; min: number; line: [number, number][] }> {
+  const pts = [a, ...via, b];
   try {
-    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`);
+    const r = await fetch(`https://router.project-osrm.org/route/v1/driving/${pts.map((p) => `${p.lng},${p.lat}`).join(';')}?overview=full&geometries=geojson`);
     const j = await r.json();
     const rt = j.routes?.[0];
     if (rt) return { km: rt.distance / 1000, min: rt.duration / 60, line: (rt.geometry.coordinates as [number, number][]).map(([x, y]) => [y, x]) };
   } catch { /* fall back */ }
-  const km = distKm(a, b) * 1.3;
-  return { km, min: (km / 35) * 60, line: [[a.lat, a.lng], [b.lat, b.lng]] };
+  const km = pts.slice(1).reduce((t, p, i) => t + distKm(pts[i]!, p), 0) * 1.3;
+  return { km, min: (km / 35) * 60, line: pts.map((p) => [p.lat, p.lng] as [number, number]) };
 }
 
-/** The fixed price: town → pickup (the driver's approach) + pickup → destination. */
-export async function priceTrip(a: LL, b: LL, s: Settings, regions: Region[], current: Region | null): Promise<Quote> {
+/** The fixed price: town → pickup (the driver's approach) + pickup → stops → destination, plus the office's fee per stop. */
+export async function priceTrip(a: LL, b: LL, s: Settings, regions: Region[], current: Region | null, stops: LL[] = []): Promise<Quote> {
   const town = townPoint(a, regions, current), near = distKm(town, a) < 0.3;
-  const [q, ap] = await Promise.all([route(a, b), near ? Promise.resolve({ km: 0, min: 0 }) : route(town, a)]);
-  return { ...q, approachKm: ap.km, approachMin: ap.min, fare: fareExample(s, q.km + ap.km, q.min + ap.min) };
+  const [q, ap] = await Promise.all([route(a, b, stops), near ? Promise.resolve({ km: 0, min: 0 }) : route(town, a)]);
+  return { ...q, approachKm: ap.km, approachMin: ap.min, fare: fareExample(s, q.km + ap.km, q.min + ap.min) + (+(s.stop_fee ?? 0)) * stops.length };
 }
 
 /** Street / area name for a point ('' when OpenStreetMap has nothing useful). */
@@ -101,9 +102,12 @@ export async function placeLabel(p: LL, r: Region | null): Promise<string> {
   let best: Spot | null = null, bd = Infinity;
   for (const x of list) { const d = distKm(p, x); if (d < bd) { bd = d; best = x; } }
   if (best && bd < 0.04) return best.name;
-  if (best && bd < 0.35) return `Near ${best.name}`;
+  // the street the pin is on is the most precise name; a known place nearby helps the driver find it
   const road = await reverseGeocode(p);
+  const near = best && bd < 0.35 ? best.name : null;
+  if (road && near) return `${road} (near ${near})`;
   if (road) return road;
+  if (near) return `Near ${near}`;
   return best && bd < 1.5 ? `${bd.toFixed(1)} km from ${best.name}` : `Pinned spot, ${r?.name ?? 'Sterkspruit'}`;
 }
 
@@ -174,7 +178,7 @@ export function locateMe(onFix?: (f: LL & { acc: number }) => void, { wantAcc = 
       const f = { lat: pos.coords.latitude, lng: pos.coords.longitude, acc: Math.round(pos.coords.accuracy || 999) };
       if (!best || f.acc < best.acc) { best = f; onFix?.(f); }
       if (f.acc <= wantAcc) finish();
-    }, (e) => { lastErr = e; if (e.code === 1 || best) finish(); }, { enableHighAccuracy: true, maximumAge: 15000, timeout: maxMs });
+    }, (e) => { lastErr = e; if (e.code === 1 || best) finish(); }, { enableHighAccuracy: true, maximumAge: 3000, timeout: maxMs });
   });
 }
 export const GPS_HELP: Record<number, string> = {

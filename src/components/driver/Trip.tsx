@@ -121,7 +121,10 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
   useEffect(() => { if (cash && ride.status === 'arrived' && cashIn < dueAll) setCashIn(dueAll); }, [dueAll]); // eslint-disable-line react-hooks/exhaustive-deps
   const change = cash ? Math.max(0, Math.round((cashIn - dueAll) * 100) / 100) : 0;
   const target = ride.status === 'in_progress' ? { lat: ride.dropoff_lat, lng: ride.dropoff_lng } : { lat: ride.pickup_lat, lng: ride.pickup_lng };
-  const nav = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}&travelmode=driving`;
+  const stops = ride.stops ?? [];
+  const via = ride.status === 'in_progress' && stops.length ? `&waypoints=${stops.map((x) => `${x.lat},${x.lng}`).join('%7C')}` : '';
+  const nav = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}${via}&travelmode=driving`;
+  const stopCash = +(ride.stop_cash_due ?? 0);
   const next: [string, string] = ride.status === 'accepted' ? ['arrived', "I've arrived"] : ride.status === 'arrived' ? ['start', cash ? 'Cash received · Start trip' : 'Start trip'] : ['completed', 'Complete trip'];
 
   async function go() {
@@ -175,9 +178,10 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
         : p.rider_photo && !ride.for_name && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>Check the rider matches their photo before they get in.</p>}
       <div style={{ marginTop: 14 }}>
         <div className="kv"><span>Pickup</span><b>{ride.pickup_address}</b></div>
+        {stops.map((x, i) => <div key={i} className="kv"><span>Stop {i + 1}</span><b>{x.address}{x.added === 'trip' ? <span className="tiny muted"> · added during the trip</span> : ''}</b></div>)}
         <div className="kv"><span>Drop-off</span><b>{ride.dropoff_address}</b></div>
         <div className="kv"><span>Passengers</span><b>{ride.passengers || 1}</b></div>
-        <div className="kv"><span>Fare (fixed, paid upfront)</span><b>{money(ride.est_fare)}</b></div>
+        <div className="kv"><span>{ride.payment_method === 'cash' ? 'Fare (cash)' : 'Fare (fixed, paid upfront)'}</span><b>{money(ride.est_fare)}</b></div>
         {disc > 0 && <div className="kv"><span>Rider discount ({discLabel(ride)})</span><b>−{money(disc)} · paid by Umdriveni</b></div>}
       </div>
       {disc > 0 && <p className="tiny muted" style={{ margin: '6px 2px 0' }}>You still earn on the full {money(ride.est_fare)}. The {money(disc)} discount comes off Umdriveni&apos;s share, not yours.</p>}
@@ -219,7 +223,8 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
           <input id="pin" className="input pin-input" inputMode="numeric" autoComplete="one-time-code" maxLength={4} placeholder="••••" value={pin} onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))} />
         </div>
       )}
-      <a className="btn ghost block" style={{ marginTop: 14 }} href={nav} target="_blank" rel="noopener">Navigate to {ride.status === 'in_progress' ? 'drop-off' : 'pickup'}</a>
+      {ride.status === 'in_progress' && stopCash > 0 && <div className="notice warn" style={{ marginTop: 12 }}><b>Collect {money2(stopCash)} more cash at the drop-off.</b> The rider added a stop during the trip, so the fare went up to {money(ride.est_fare)}.</div>}
+      <a className="btn ghost block" style={{ marginTop: 14 }} href={nav} target="_blank" rel="noopener">Navigate to {ride.status === 'in_progress' ? (stops.length ? `drop-off via ${stops.length} stop${stops.length > 1 ? 's' : ''}` : 'drop-off') : 'pickup'}</a>
       <button className={`btn ${next[0] === 'completed' ? 'green' : 'sun'} block`} style={{ marginTop: 10 }} disabled={busy || (next[0] === 'start' && cardPending)} onClick={go}>{next[1]}</button>
       {ride.status !== 'in_progress' && <button className="btn ghost block" style={{ marginTop: 10, color: 'var(--red)' }} onClick={() => setCancelling(true)}>{ride.status === 'arrived' ? "Rider didn't show up / cancel" : 'Cancel trip'}</button>}
       {cancelling && <CancelSheet onClose={() => setCancelling(false)} onPick={cancel} />}

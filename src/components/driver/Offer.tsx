@@ -49,6 +49,7 @@ export function OfferSheet({ ride, me, busy, onAccept, onPass, after }: {
         {after && <div className="notice" style={{ margin: '0 0 10px' }}><b>After your current trip.</b> This pickup is {distKm(after, { lat: ride.pickup_lat, lng: ride.pickup_lng }).toFixed(1)} km from your drop-off ({after.address}). Finish that trip first; the rider is told you&apos;re on your way after it.</div>}
         <div className="offer-route">
           <div><span className="dot g" />{ride.pickup_address}</div>
+          {(ride.stops ?? []).map((x, i) => <div key={i}><span className="dot s">{i + 1}</span>Stop: {x.address}</div>)}
           <div><span className="dot b" />{ride.dropoff_address}</div>
         </div>
         <div className="tiny muted" style={{ margin: '0 2px 14px' }}>{(ride as { kind?: string }).kind === 'delivery' ? 'Collect a paid drinks order and deliver it. Already paid by card.' : <>{ride.passengers || 1} passenger{(ride.passengers || 1) > 1 ? 's' : ''}{ride.for_name ? ` · for ${ride.for_name}` : ''}</>}</div>

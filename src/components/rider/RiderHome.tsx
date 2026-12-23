@@ -7,7 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type * as Leaflet from 'leaflet';
 import { errorText, supabase } from '@/lib/supabase';
 import { enableNotifications, notificationsOn, pushSupported, refreshPush, signOutEverywhere } from '@/lib/session';
-import { distKm, fareAt, regionOf, STATUS_LABEL, ACTIVE } from '@/lib/util';
+import { distKm, fareAt, regionOf, STATUS_LABEL, ACTIVE, stopFare } from '@/lib/util';
 import { money, money2 } from '@/lib/money';
 import type { Promo, Region, Ride, Settings } from '@/lib/database.types';
 import { cleanCode, discountFor, type Quote, type Rewards, type Spot } from '@/lib/rider';
@@ -28,6 +28,8 @@ import { ACTIVE_ORDER, DrinksPromo, Eats, OrderTracker, ShopCard, useShop, type 
 import { callFn } from '@/lib/api';
 
 type Which = 'pickup' | 'dropoff';
+type StopMode = 'book' | 'trip';
+const stopIcon = (L: LeafletNS, n: number) => L.divIcon({ className: 'pin-icon s', html: `<b>${n}</b>`, iconSize: [20, 20] });
 const WORD: Record<Which, string> = { pickup: 'pickup', dropoff: 'destination' };
 const PROMO_KEY = 'umd_promo';
 const stored = (k: string) => { try { return localStorage.getItem(k) ?? ''; } catch { return ''; } };
@@ -59,7 +61,12 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const [forName, setForName] = useState(''), [forPhone, setForPhone] = useState('');
   const [gps, setGps] = useState<'idle' | 'busy' | 'error'>('idle'), [gpsMsg, setGpsMsg] = useState('');
   const [search, setSearch] = useState<Which | null>(null);
-  const [mapPick, setMapPick] = useState<{ which: Which; hint: string } | null>(null);
+  const [mapPick, setMapPick] = useState<{ which: Which; hint: string; stop?: StopMode } | null>(null);
+  // stops between pickup and destination (max 2): chosen while booking, or added to a live cash trip
+  const [stops, setStops] = useState<Spot[]>([]);
+  const [stopMode, setStopMode] = useState<StopMode | null>(null);
+  const [stopOffer, setStopOffer] = useState<{ spot: Spot; xkm: number; xmin: number; fare: number } | null>(null);
+  const [stopBusy, setStopBusy] = useState(false);
   const [pinLabel, setPinLabel] = useState<{ text: string; bad: boolean; lift: boolean }>({ text: 'Move the map', bad: false, lift: false });
   const [freq, setFreq] = useState<{ mine: Spot[]; all: Spot[] }>({ mine: [], all: [] });
   const [carsOnline, setCarsOnline] = useState(0);
@@ -111,8 +118,8 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   // ---------- map
   const mapRef = useRef<{ map: Leaflet.Map; L: LeafletNS; layer: Leaflet.LayerGroup; cars: Leaflet.LayerGroup; me: Leaflet.LayerGroup; driver?: Leaflet.Marker } | null>(null);
   const [mapReady, setMapReady] = useState(0);
-  const live = useRef({ pickup, dropoff, ride, mapPick, search, region });
-  live.current = { pickup, dropoff, ride, mapPick, search, region };
+  const live = useRef({ pickup, dropoff, ride, mapPick, search, region, stops });
+  live.current = { pickup, dropoff, ride, mapPick, search, region, stops };
 
   // the price for the pickup time (now, or the booked time): the office's late-hours rate is applied quietly here and in request_ride
   const [minute, setMinute] = useState(0);
@@ -236,28 +243,74 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     const other = which === 'pickup' ? dr : pu;
     if (other && distKm(other, p) < 0.15) return toast(`That's the same place as your ${which === 'pickup' ? 'destination' : 'pickup'}. Choose a different spot.`, true);
     let a = pu, b = dr;
-    const spot: Spot = { lat: p.lat, lng: p.lng, name: p.name || 'Finding the name…', icon: p.icon };
+    const spot: Spot = { lat: p.lat, lng: p.lng, name: p.name || 'Finding the name…', icon: p.icon, acc: which === 'pickup' ? p.acc : undefined };
     if (which === 'pickup') {
       a = spot; setPickup(spot); setNote('');
       if (g.id !== live.current.region?.id) { setRegion(g); try { localStorage.setItem('umd_region', g.id); } catch { /* ignore */ } }
-      if (dr && regionOf(dr, regions)?.id !== g.id) { b = null; setDropoff(null); toast(`Pickup is now in ${g.name}. Choose a destination in ${g.name}.`); }
+      if (dr && regionOf(dr, regions)?.id !== g.id) { b = null; setDropoff(null); setStops([]); toast(`Pickup is now in ${g.name}. Choose a destination in ${g.name}.`); }
     } else { b = spot; setDropoff(spot); }
-    track('place_set', { which, name: p.name, town: g.id });
+    if (spot.acc == null) track('place_set', { which, name: p.name, town: g.id });
     setQuote(null);
     if (spot.name === 'Finding the name…') {
       const name = await placeLabel(spot, g);
       const named = { ...spot, name };
       if (which === 'pickup') { setPickup((x) => (x === spot ? named : x)); a = named; } else { setDropoff((x) => (x === spot ? named : x)); b = named; }
-      addRecent(named);
-    } else addRecent(spot);
+      if (spot.acc == null) addRecent(named); // GPS fixes aren't "recent places"
+    } else if (spot.acc == null) addRecent(spot);
     if (a && b) {
-      const q = await priceTrip(a, b, settings, regions, g);
+      const q = await priceTrip(a, b, settings, regions, g, live.current.stops);
       const cur = live.current;
       if (cur.ride || !cur.pickup || !cur.dropoff || distKm(cur.pickup, a) > 0.01 || distKm(cur.dropoff, b) > 0.01) return; // changed while pricing
       setQuote(q);
       track('quote', { km: Math.round(q.km * 10) / 10, fare: fareAt(q.fare, settings, new Date()), town: g.id, from: a.name, to: b.name });
     }
   }, [regions, settings, towns, toast]);
+
+  // ---------- stops
+  const repriceWith = useCallback(async (list: Spot[]) => {
+    const { pickup: a, dropoff: b } = live.current; if (!a || !b) return;
+    setQuote(null);
+    const q = await priceTrip(a, b, settings, regions, regionOf(a, regions), list);
+    const cur = live.current;
+    if (cur.ride || cur.stops !== list) return; // changed while pricing
+    setQuote(q);
+  }, [settings, regions]);
+  const pickStop = useCallback(async (p: Spot, mode: StopMode) => {
+    const { pickup: a, dropoff: b, ride: r, stops: cur } = live.current;
+    const from = r ? { lat: +r.pickup_lat, lng: +r.pickup_lng } : a;
+    const to = r ? { lat: +r.dropoff_lat, lng: +r.dropoff_lng } : b;
+    if (!from || !to) return;
+    const g = regionOf(from, regions);
+    if (!g || regionOf(p, regions)?.id !== g.id) return toast(`Stops must be in ${g?.name ?? 'the same town'}, like the rest of your trip.`, true);
+    if (distKm(p, to) < 0.1) return toast('That is your destination already.', true);
+    if (distKm(p, from) < 0.1 || cur.some((x) => distKm(x, p) < 0.1)) return toast('That spot is already on your trip.', true);
+    const spot: Spot = { lat: p.lat, lng: p.lng, name: p.name || (await placeLabel(p, g)), icon: p.icon };
+    addRecent(spot); track('stop_set', { mode, name: spot.name, n: cur.length + 1 });
+    if (mode === 'book') {
+      if (cur.length >= 2) return;
+      const list = [...cur, spot]; setStops(list); await repriceWith(list);
+      return;
+    }
+    if (!r) return;
+    const prev = cur.length ? cur[cur.length - 1]! : from;
+    const [now, withStop] = await Promise.all([route(prev, to), route(prev, to, [spot])]);
+    const xkm = Math.max(0, withStop.km - now.km), xmin = Math.max(0, withStop.min - now.min);
+    setStopOffer({ spot, xkm, xmin, fare: stopFare(r, settings, xkm, xmin) });
+  }, [regions, settings, toast, repriceWith]);
+  const removeStop = (i: number) => { const list = stops.filter((_, j) => j !== i); setStops(list); repriceWith(list); };
+  const addStopNow = async () => {
+    const r = ride, o = stopOffer; if (!r || !o) return;
+    setStopBusy(true);
+    const { data, error } = await sb.rpc('add_ride_stop', { p_ride_id: r.id, p_lat: o.spot.lat, p_lng: o.spot.lng, p_address: o.spot.name,
+      p_extra_km: +o.xkm.toFixed(2), p_extra_min: +o.xmin.toFixed(1), p_accept_fare: o.fare });
+    setStopBusy(false);
+    if (error) return toast(errorText(error), true);
+    setStopOffer(null); setRide(data as Ride);
+    track('stop_added_trip', { fare: o.fare, was: +r.est_fare });
+    toast(r.driver_id ? 'Stop added. Your driver has been told.' : 'Stop added to your trip.');
+  };
+  const canAddStop = !!ride && ride.kind === 'ride' && ride.payment_method === 'cash' && ride.pay_status !== 'paid'
+    && ['requested', 'accepted', 'arrived', 'in_progress'].includes(ride.status) && (ride.stops?.length ?? 0) < 2;
 
   // ---------- my location
   const showMe = useCallback((f: { lat: number; lng: number; acc: number }) => {
@@ -266,16 +319,35 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     h.L.circle([f.lat, f.lng], { radius: Math.min(f.acc, 500), color: '#2D7FF9', weight: 1, fillColor: '#2D7FF9', fillOpacity: 0.12, interactive: false }).addTo(h.me);
     h.L.marker([f.lat, f.lng], { icon: h.L.divIcon({ className: 'me-dot', iconSize: [18, 18] }), interactive: false }).addTo(h.me);
   }, []);
+  // GPS pickup: pinned as soon as the phone has a usable fix, then quietly moved as the fix gets sharper (for up to 15 s),
+  // unless the rider has chosen another pickup in the meantime. A rough fix asks them to place the pin themselves.
   const useMyLocation = useCallback(async (silent = false) => {
     const h = mapRef.current;
     if (live.current.ride) { if (party?.driver_lat != null && party.driver_lng != null) h?.map.setView([party.driver_lat, party.driver_lng], 16); return; }
     setGps('busy'); setGpsMsg('');
+    const mayPin = () => { const p = live.current.pickup; return !live.current.ride && !live.current.mapPick && (!silent || !p || p.acc != null); };
+    let pinned: { lat: number; lng: number } | null = null;
+    const pin = (x: { lat: number; lng: number; acc: number }) => { pinned = x; return choose({ lat: x.lat, lng: x.lng, name: '', acc: x.acc }, 'pickup'); };
     try {
-      const f = await locateMe((x) => { showMe(x); if (!live.current.pickup && regionOf(x, regions)) h?.map.setView([x.lat, x.lng], 16); });
-      showMe(f); setMe(f); setGps('idle'); setSearch(null);
+      const f = await locateMe((x) => {
+        showMe(x);
+        if (!regionOf(x, regions)) return;
+        if (!live.current.pickup) h?.map.setView([x.lat, x.lng], 17);
+        if (x.acc <= 60 && mayPin()) {
+          if (!pinned || distKm(pinned, x) > 0.012) pin(x);
+          else setPickup((p) => (p && p.acc != null ? { ...p, acc: x.acc } : p));
+        }
+      }, { wantAcc: 12, maxMs: 15000 });
+      showMe(f); setMe(f); setGps('idle'); if (!silent) setSearch(null);
       if (!regionOf(f, regions)) { toast(`You're outside the Umdriveni areas (${towns}). You can still book a ride for someone who is there.`); setForOther(true); setSearch('pickup'); return; }
-      if (f.acc > 80) startMapPick('pickup', f, `Your location is only accurate to about ${f.acc > 999 ? '1 km' : `${f.acc} m`}. Move the map so the pin is exactly where the driver should fetch you.`);
-      else await choose({ lat: f.lat, lng: f.lng, name: '' }, 'pickup');
+      if (!mayPin()) return;
+      if (f.acc > 150 && !pinned) {
+        startMapPick('pickup', f, `Your phone could only find you to within about ${f.acc > 999 ? '1 km' : `${f.acc} m`}. Move the map so the pin is exactly where the driver should fetch you.`);
+        return;
+      }
+      if (!pinned || distKm(pinned, f) > 0.012) await pin(f);
+      else setPickup((p) => (p && p.acc != null ? { ...p, acc: f.acc } : p));
+      track('gps_pin', { acc: f.acc, silent: silent ? 1 : 0 });
     } catch (e) {
       const msg = GPS_HELP[(e as { code?: number })?.code ?? 2] ?? GPS_HELP[2]!;
       setGps('error'); setGpsMsg(msg); if (!silent) toast(msg, true);
@@ -295,6 +367,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     const h = mapRef.current, mp = mapPick; if (!h || !mp) return;
     const c = h.map.getCenter();
     setMapPick(null);
+    if (mp.stop) return pickStop({ lat: c.lat, lng: c.lng, name: pinLabel.text === 'Finding the name…' || pinLabel.bad ? '' : pinLabel.text }, mp.stop);
     await choose({ lat: c.lat, lng: c.lng, name: pinLabel.text === 'Finding the name…' || pinLabel.bad ? '' : pinLabel.text }, mp.which);
     if (mp.which === 'pickup' && !live.current.dropoff) setSearch('dropoff');
   };
@@ -322,6 +395,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     if (mapPick) return;
     if (pickup) h.L.marker([pickup.lat, pickup.lng], { icon: pinIcon(h.L, 'a') }).addTo(h.layer);
     if (dropoff) h.L.marker([dropoff.lat, dropoff.lng], { icon: pinIcon(h.L, 'b') }).addTo(h.layer);
+    stops.forEach((x, i) => h.L.marker([x.lat, x.lng], { icon: stopIcon(h.L, i + 1) }).addTo(h.layer));
     if (quote?.line) h.L.polyline(quote.line, ROUTE_STYLE).addTo(h.layer);
     // fit everything in the part of the map the sheet doesn't cover
     const sh = (document.querySelector('.sheet') as HTMLElement | null)?.offsetHeight ?? innerHeight * 0.5;
@@ -329,7 +403,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     if (quote?.line && quote.line.length > 1) h.map.fitBounds(h.L.polyline(quote.line).getBounds(), pad);
     else if (pickup && dropoff) h.map.fitBounds(h.L.latLngBounds([[pickup.lat, pickup.lng], [dropoff.lat, dropoff.lng]]), pad);
     else if (pickup || dropoff) { const p = (pickup ?? dropoff)!; h.map.setView([p.lat, p.lng], 16); }
-  }, [pickup, dropoff, quote, mapPick, mapReady]);
+  }, [pickup, dropoff, quote, mapPick, mapReady, stops]);
 
   // cars online (hidden once a driver is on the way)
   useEffect(() => {
@@ -434,8 +508,15 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     setRide(r); setSearch(null); setMapPick(null);
     setPickup({ lat: r.pickup_lat, lng: r.pickup_lng, name: r.pickup_address });
     setDropoff({ lat: r.dropoff_lat, lng: r.dropoff_lng, name: r.dropoff_address });
-    route({ lat: r.pickup_lat, lng: r.pickup_lng }, { lat: r.dropoff_lat, lng: r.dropoff_lng }).then((q) => setQuote({ ...q, approachKm: 0, approachMin: 0, fare: +r.est_fare, fixed: true }));
   }, []);
+  // an active ride's route (through its stops) and price; redrawn when a stop is added
+  const rideStops = ride?.stops?.length ?? 0, rideFare = ride?.est_fare;
+  useEffect(() => {
+    const r = live.current.ride; if (!r) return;
+    const list: Spot[] = (r.stops ?? []).map((x) => ({ lat: +x.lat, lng: +x.lng, name: x.address }));
+    setStops(list);
+    route({ lat: r.pickup_lat, lng: r.pickup_lng }, { lat: r.dropoff_lat, lng: r.dropoff_lng }, list).then((q) => { if (live.current.ride?.id === r.id) setQuote({ ...q, approachKm: 0, approachMin: 0, fare: +r.est_fare, fixed: true }); });
+  }, [ride?.id, rideStops, rideFare]);
   const rideId = ride?.id;
   useEffect(() => {
     if (!rideId) return;
@@ -464,7 +545,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   const resetBooking = () => {
     const h = mapRef.current;
     if (h?.driver) { h.driver.remove(); h.driver = undefined; }
-    setRide(null); setParty(null); setPickup(null); setDropoff(null); setQuote(null); setNote(''); setForOther(false); setForName(''); setForPhone('');
+    setRide(null); setParty(null); setPickup(null); setDropoff(null); setStops([]); setStopOffer(null); setQuote(null); setNote(''); setForOther(false); setForName(''); setForPhone('');
     loadWallet(); loadFreq(region); useMyLocation(true);
   };
 
@@ -510,6 +591,7 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       p_accept_fare: quote.fare, p_use_wallet: walletUse > 0,
       p_promo_code: promo?.code ?? null, p_use_reward: !promo && useReward && rewardsLeft > 0,
       p_scheduled_for: laterAt ? laterAt.toISOString() : null,
+      p_stops: stops.length ? stops.map((x) => ({ lat: x.lat, lng: x.lng, address: x.name })) : null,
     });
     if (error) {
       reset(); const m = errorText(error); toast(m, true);
@@ -548,17 +630,18 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
   // ---------- the sheet
   const ready = !!(pickup && dropoff);
   let body;
-  if (ride) {
+  if (ride && !mapPick) {
     body = <RideView ride={ride} supply={supply} party={party} profile={profile} pinOn={!!settings.pickup_pin} waitRule={waitRuleOf(settings)} onProfile={(x) => setProfile((p) => ({ ...p, ...x }))} cards={cards} onCards={loadCards} unread={chat.unread} changes={changes}
-      onRide={setRide} onChat={() => { chat.clear(); setChatFor({ ride, name: party?.driver_name }); }} onHelp={() => setHelp({ ride })} onDone={resetBooking} onChanges={() => { loadChanges(); loadWallet(); }} />;
+      onRide={setRide} onChat={() => { chat.clear(); setChatFor({ ride, name: party?.driver_name }); }} onHelp={() => setHelp({ ride })} onDone={resetBooking} onChanges={() => { loadChanges(); loadWallet(); }}
+      onAddStop={canAddStop ? () => { setStopMode('trip'); setSearch('dropoff'); } : undefined} cardTrip={ride.payment_method !== 'cash'} />;
     if (ride.status === 'requested' && !notif) body = <>{body}<div className="notify-card" style={{ marginTop: 12 }}><span className="ic"><Icon name="bell" /></span><div className="grow"><b>Turn on notifications</b><div className="small">We&apos;ll tell you the moment a driver accepts, even if you leave the app.</div></div><button className="btn sm" onClick={() => enableNotifications().then(() => setNotif(notificationsOn()))}>Allow</button></div></>;
   } else if (mapPick) {
     const w = mapPick.which;
     body = <>
-      <h2>{w === 'pickup' ? (forOther ? 'Where should we fetch them?' : 'Where should we fetch you?') : 'Where are you going?'}</h2>
+      <h2>{mapPick.stop ? `Stop ${stops.length + 1}` : w === 'pickup' ? (forOther ? 'Where should we fetch them?' : 'Where should we fetch you?') : 'Where are you going?'}</h2>
       <p className="small muted" style={{ margin: '6px 0 14px' }}>{mapPick.hint || 'Move the map until the pin is on the exact spot. Zoom in with two fingers.'}</p>
-      <button className="btn block" disabled={pinLabel.bad} onClick={confirmMapPick}>Confirm {WORD[w]}</button>
-      <button className="btn ghost block" style={{ marginTop: 8 }} onClick={() => { setMapPick(null); setSearch(w); }}>Search instead</button>
+      <button className="btn block" disabled={pinLabel.bad} onClick={confirmMapPick}>Confirm {mapPick.stop ? 'stop' : WORD[w]}</button>
+      <button className="btn ghost block" style={{ marginTop: 8 }} onClick={() => { setMapPick(null); if (mapPick.stop) setStopMode(mapPick.stop); setSearch(w); }}>Search instead</button>
     </>;
   } else {
     body = <>
@@ -572,12 +655,22 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
         <span className="zk-thumb" style={{ backgroundImage: `url('${/^https?:/.test(promos[0]!.image_url) ? promos[0]!.image_url : `/${promos[0]!.image_url.replace(/^\/+/, '')}`}')` }} />
         <span className="grow"><b>Zi Kipani around you</b><span className="tiny">{promos[0]!.title}{promos.length > 1 ? ` + ${promos.length - 1} more` : ''}</span></span><span className="go">›</span></button>}
       <div className="locsearch" style={{ marginTop: 14 }}>
-        <button className="loc" onClick={() => setSearch('pickup')}><span className="pin a" /><span className="grow"><div className="lbl">Pickup{forOther ? ' (for someone else)' : ''}</div>
+        <button className="loc" onClick={() => setSearch('pickup')}><span className="pin a" /><span className="grow"><div className="lbl">Pickup{forOther ? ' (for someone else)' : pickup?.acc != null ? ' · your location' : ''}</div>
           <div className={`val ${pickup ? '' : 'ph'}`}>{pickup ? pickup.name : gps === 'busy' ? <><span className="spin" /> Finding your location…</> : 'Set pickup'}</div></span><span className="edit">{pickup ? 'Change' : ''}</span></button>
+        {stops.map((x, i) => <div key={`${x.lat},${x.lng}`} className="loc stop-row"><span className="pin s">{i + 1}</span><span className="grow"><div className="lbl">Stop {i + 1}</div>
+          <div className="val">{x.name}</div></span><button className="edit link" onClick={() => removeStop(i)}>Remove</button></div>)}
         <button className="loc" onClick={() => setSearch('dropoff')}><span className="pin b" /><span className="grow"><div className="lbl">Destination</div>
           <div className={`val ${dropoff ? '' : 'ph'}`}>{dropoff ? dropoff.name : 'Where are you going?'}</div></span><span className="edit">{dropoff ? 'Change' : ''}</span></button>
       </div>
+      {pickup && dropoff && stops.length < 2 && <button className="add-stop" onClick={() => { setStopMode('book'); setSearch('dropoff'); }}><Icon name="plus" size={16} /> Add a stop{stops.length ? '' : <span className="tiny muted"> · up to 2, priced by the extra km</span>}</button>}
       {gps === 'error' && !pickup && <p className="tiny" style={{ color: '#B3261E', margin: '8px 4px 0' }}>{gpsMsg}</p>}
+      {pickup?.acc != null && <div className={`gps-note ${pickup.acc > 40 ? 'rough' : ''}`}>
+        <span className="gps-dot" />
+        <span className="grow">{gps === 'busy' ? <>Sharpening your location… <b>±{pickup.acc} m</b></>
+          : pickup.acc > 40 ? <>Your location is rough (<b>±{pickup.acc} m</b>). Check the pin is where the driver should fetch you.</>
+            : <>Pinned where you are · accurate to <b>{pickup.acc} m</b></>}</span>
+        <button className="link small" onClick={() => startMapPick('pickup', pickup, 'Move the map so the pin is exactly at your gate or door.')}>Adjust pin</button>
+      </div>}
       {!ready && !laterAt && booked.length === 0 && <button className="plan-card" onClick={() => setLaterOpen(true)}>
         <span className="grow"><b>Plan ahead?</b><span>Book your ride for later and lock in today&apos;s price.</span><span className="plan-btn">Reserve a ride</span></span>
         <PlanArt />
@@ -678,9 +771,23 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
       {ride && ['accepted', 'arrived', 'in_progress'].includes(ride.status) && <SosButton rideId={ride.id} who="rider" name={profile.full_name} phone={profile.phone} />}
       {sosOpen && <SosSheet rideId={ride?.id} who="rider" name={profile.full_name} phone={profile.phone} onClose={() => setSosOpen(false)} />}
       {profile.is_test && <div className="test-banner">TEST ACCOUNT · not real trips</div>}
+      {stopOffer && ride && <div className="overlay" onClick={(e) => e.target === e.currentTarget && !stopBusy && setStopOffer(null)}>
+        <div className="menu stop-offer">
+          <h3 style={{ fontSize: 20 }}>Add this stop?</h3>
+          <div className="kv"><span>Stop {(ride.stops?.length ?? 0) + 1}</span><b>{stopOffer.spot.name}</b></div>
+          <div className="kv"><span>Then to</span><b>{ride.dropoff_address}</b></div>
+          <div className="kv"><span>Extra distance</span><b>{stopOffer.xkm < 0.1 ? 'on the way' : `${stopOffer.xkm.toFixed(1)} km`}</b></div>
+          <div className="kv"><span>New price</span><b><s className="was">{money(ride.est_fare)}</s> {money(stopOffer.fare)} cash</b></div>
+          <p className="tiny muted" style={{ margin: '8px 0 12px' }}>Your driver will see the stop straight away. Pay the new price in cash at the end of the trip.</p>
+          <button className="btn block" disabled={stopBusy} onClick={addStopNow}>{stopBusy ? 'Adding…' : `Add stop · ${money(stopOffer.fare)}`}</button>
+          <button className="btn ghost block" style={{ marginTop: 8 }} disabled={stopBusy} onClick={() => setStopOffer(null)}>Cancel</button>
+        </div>
+      </div>}
       {search && <SearchScreen which={search} pickup={pickup} dropoff={dropoff} region={region} regions={regions} freq={freq} forOther={forOther} gps={gps} gpsMsg={gpsMsg}
-        onPick={async (x) => { const w = search; setSearch(null); await choose(x, w); if (w === 'pickup' && !live.current.dropoff) setSearch('dropoff'); }}
-        onMap={() => startMapPick(search)} onGps={() => useMyLocation()} onSwitch={setSearch} onClose={() => setSearch(null)}
+        stopLabel={stopMode ? `Add stop ${stops.length + 1}` : undefined}
+        onPick={async (x) => { const w = search, m = stopMode; setSearch(null); setStopMode(null); if (m) return pickStop(x, m); await choose(x, w); if (w === 'pickup' && !live.current.dropoff) setSearch('dropoff'); }}
+        onMap={() => { const m = stopMode; setStopMode(null); if (m) { setSearch(null); setMapPick({ which: 'dropoff', hint: 'Move the map until the pin is on your stop.', stop: m }); return; } startMapPick(search); }}
+        onGps={() => useMyLocation()} onSwitch={setSearch} onClose={() => { setSearch(null); setStopMode(null); }}
         onTown={(g) => {
           setRegion(g); try { localStorage.setItem('umd_region', g.id); } catch { /* ignore */ }
           if (pickup && regionOf(pickup, regions)?.id !== g.id) setPickup(null);

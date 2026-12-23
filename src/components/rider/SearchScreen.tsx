@@ -9,10 +9,12 @@ import { getPlaces, getRecent, searchLocal, searchOnline } from '@/lib/places';
 
 type Which = 'pickup' | 'dropoff';
 /** Full-screen place search (results stay above the phone keyboard). */
-export function SearchScreen({ which, pickup, dropoff, region, regions, freq, forOther, gps, gpsMsg, onPick, onMap, onGps, onTown, onSwitch, onClose }: {
+export function SearchScreen({ which, pickup, dropoff, region, regions, freq, forOther, gps, gpsMsg, onPick, onMap, onGps, onTown, onSwitch, onClose, stopLabel }: {
   which: Which; pickup: Spot | null; dropoff: Spot | null; region: Region | null; regions: Region[];
   freq: { mine: Spot[]; all: Spot[] }; forOther: boolean; gps: 'idle' | 'busy' | 'error'; gpsMsg: string;
   onPick: (s: Spot) => void; onMap: () => void; onGps: () => void; onTown: (r: Region) => void; onSwitch: (w: Which) => void; onClose: () => void;
+  /** set when choosing a stop: one field with this placeholder (e.g. "Add stop 1") */
+  stopLabel?: string;
 }) {
   const [q, setQ] = useState('');
   const [sections, setSections] = useState<[string, Spot[]][]>([]);
@@ -85,10 +87,10 @@ export function SearchScreen({ which, pickup, dropoff, region, regions, freq, fo
   };
   const field = (w: Which) => (
     <div className={`ss-f ${which === w ? 'on' : ''}`} onClick={() => which !== w && onSwitch(w)}>
-      <span className={`pin ${w === 'pickup' ? 'a' : 'b'}`} />
+      <span className={`pin ${stopLabel ? 's' : w === 'pickup' ? 'a' : 'b'}`} />
       {which === w
         ? <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} autoComplete="off" enterKeyHint="search"
-            placeholder={w === 'pickup' ? (forOther ? 'Where should we fetch them?' : 'Where should we fetch you?') : 'Where are you going?'} />
+            placeholder={w === 'pickup' ? (forOther ? 'Where should we fetch them?' : 'Where should we fetch you?') : stopLabel || 'Where are you going?'} />
         : <span className="ss-v">{(w === 'pickup' ? pickup?.name : dropoff?.name) || (w === 'pickup' ? 'Set pickup' : 'Where are you going?')}</span>}
     </div>
   );
@@ -96,7 +98,7 @@ export function SearchScreen({ which, pickup, dropoff, region, regions, freq, fo
     <div className="search-screen">
       <div className="ss-top">
         <button className="circle" aria-label="Back" onClick={onClose}><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M15 18l-6-6 6-6" /></svg></button>
-        <div className="ss-fields">{field('pickup')}{field('dropoff')}</div>
+        <div className="ss-fields">{stopLabel ? field('dropoff') : <>{field('pickup')}{field('dropoff')}</>}</div>
       </div>
       <div className="ss-body">
         {regions.length > 1 && (which === 'dropoff' && pickup

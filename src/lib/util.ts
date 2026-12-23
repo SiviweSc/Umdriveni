@@ -100,3 +100,14 @@ export const fareAt = (dayFare: number, s: Parameters<typeof nightPct>[0] & { va
   const p = nightPct(s, at);
   return p ? Math.round(f * (1 + p / 100)) : f;
 };
+
+/** New price when a rider adds a stop during a cash trip (same steps as add_ride_stop): the trip's km + the extra km,
+ *  priced fresh, + the stop fee per stop, then the trip's own van and late-hours %, never below the current price. */
+export function stopFare(r: { est_distance_km: number; est_duration_min?: number | null; approach_km?: number | null; approach_min?: number | null; van_pct?: number | null; night_pct?: number | null; est_fare: number; stops?: unknown[] | null },
+  s: { base_fare: number; per_km: number; per_min: number; min_fare: number; booking_fee: number; stop_fee?: number | null }, xkm: number, xmin: number): number {
+  const km = +r.est_distance_km + xkm, min = +(r.est_duration_min ?? 0) + Math.max(xmin, xkm * 1.2);
+  let f = fareExample(s, km + +(r.approach_km ?? 0), min + +(r.approach_min ?? 0)) + +(s.stop_fee ?? 0) * ((r.stops?.length ?? 0) + 1);
+  if (+(r.van_pct ?? 0) > 0) f = Math.round(f * (1 + +r.van_pct! / 100));
+  if (+(r.night_pct ?? 0) > 0) f = Math.round(f * (1 + +r.night_pct! / 100));
+  return Math.max(f, +r.est_fare);
+}

@@ -332,7 +332,7 @@ function PickDriver({ r, data, onPick, onClose }: { r: Ride; data: Data; onPick:
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
       <div className="menu go-pick">
         <h3 style={{ fontSize: 19 }}>Assign a driver</h3>
-        <p className="tiny muted" style={{ margin: '2px 0 10px' }}>{r.pickup_address} → {r.dropoff_address} · {money(r.est_fare)} · {r.passengers} pax{r.women_only ? ' · asks for a female driver' : ''}</p>
+        <p className="tiny muted" style={{ margin: '2px 0 10px' }}>{r.pickup_address} → {(r.stops?.length ?? 0) > 0 ? `${r.stops!.length} stop${r.stops!.length > 1 ? 's' : ''} → ` : ''}{r.dropoff_address} · {money(r.est_fare)} · {r.passengers} pax{r.women_only ? ' · asks for a female driver' : ''}</p>
         <div className="go-pick-list">
           {list.length ? list.map(({ d, st, car, km, busy, canNext, fits, women }) => {
             const why = busy && !canNext ? `Busy · ${STAGE[busy.status]}${data.next.has(d.id) ? ' · next trip lined up' : ''}` : !car ? 'No active car' : !fits ? `Car too small (${car.seats} seats)` : '';
@@ -425,7 +425,7 @@ function BookedList({ rides, riders }: { rides: Ride[]; riders: Map<string, Pers
       const rider = r.rider_id ? riders.get(r.rider_id) : undefined, who = r.for_name || rider?.full_name || 'Rider', phone = r.for_phone || rider?.phone;
       return <div key={r.id} className="go-booked-row">
         <span className="go-booked-when">{fmt(new Date(r.scheduled_for!))}</span>
-        <span className="grow" style={{ minWidth: 0 }}><span className="small">{r.pickup_address} → {r.dropoff_address}</span>
+        <span className="grow" style={{ minWidth: 0 }}><span className="small">{r.pickup_address} → {(r.stops?.length ?? 0) > 0 ? `${r.stops!.length} stop${r.stops!.length > 1 ? 's' : ''} → ` : ''}{r.dropoff_address}</span>
           <span className="tiny muted">{who} · R{Math.round(+r.est_fare)} · {r.payment_method}{phone ? <> · <a href={`tel:${phone}`}>{phone}</a></> : null}</span></span>
       </div>;
     })}

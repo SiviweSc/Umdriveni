@@ -62,7 +62,7 @@ export default function RidesPage() {
                 <td>{r.rider_id ? (a.isOwner ? <Link className="link" href={`/admin/riders/${r.rider_id}`}>{data.names.get(r.rider_id) ?? 'Rider'}</Link> : data.names.get(r.rider_id) ?? '') : <i className="muted">deleted account</i>}
                   {r.is_test && <span className="pill test" style={{ marginLeft: 6 }}>TEST</span>}</td>
                 <td>{r.driver_id ? <Link className="link" href={`/admin/drivers/${r.driver_id}`}>{data.names.get(r.driver_id) ?? 'Driver'}</Link> : '—'}</td>
-                <td className="small">{r.pickup_address} → {r.dropoff_address}</td>
+                <td className="small">{r.pickup_address} → {r.dropoff_address}{(r.stops?.length ?? 0) > 0 && <span className="tiny muted"> (via {r.stops!.map((x) => x.address).join(', ')})</span>}</td>
                 <td>{Number(r.est_distance_km).toFixed(1)}</td>
                 <td>{money(r.final_fare ?? r.est_fare)}{Number(r.discount_amount) > 0 && <div className="tiny muted">rider paid {money(Number(r.final_fare ?? r.est_fare) - Number(r.discount_amount))} · {r.discount_kind === 'promo' ? r.discount_code : 'invite'} −{money(r.discount_amount)}</div>}</td>
                 <td>{r.status !== 'completed' ? '—' : a.isOwner ? money2(Number(r.platform_fee ?? 0) - Number(r.partner_share ?? 0) - Number(r.discount_amount ?? 0)) : money2(r.partner_share)}</td>
