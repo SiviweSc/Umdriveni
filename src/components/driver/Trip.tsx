@@ -65,18 +65,20 @@ export function BadgeLine({ b }: { b?: Badge }) {
 const CANCEL_REASONS = ['The rider is not at the pickup', "I can't reach the rider", 'Problem with my car', "Can't get to the pickup (road / distance)", 'The rider asked me to cancel'];
 
 /** The trip the driver is doing now: go to pickup → arrived → get paid → start → complete. */
-export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onChat, next }: {
+type NavProp = { links: { google: string; waze: string }; open: boolean; onOpen: () => void };
+export function TripView({ ride, party, badge, onChange, onRate, unread = 0, onChat, next, nav }: {
   ride: TripRide; party: Party | null; badge?: Badge;
   onChange: (r: TripRide | null) => void; onRate: (rideId: string, name: string, noShow: boolean) => void;
   unread?: number; onChat?: () => void; next?: React.ReactNode;
+  /** in-app directions + links to the phone's own map apps (only when there's somewhere to drive to) */ nav?: NavProp;
 }) {
-  if (ride.kind === 'delivery') return <><DeliveryView ride={ride} onChange={onChange} />{next}</>;
-  return <><RideTrip ride={ride} party={party} badge={badge} onChange={onChange} onRate={onRate} unread={unread} onChat={onChat} />{next}</>;
+  if (ride.kind === 'delivery') return <><DeliveryView ride={ride} onChange={onChange} nav={nav} />{next}</>;
+  return <><RideTrip ride={ride} party={party} badge={badge} onChange={onChange} onRate={onRate} unread={unread} onChat={onChat} nav={nav} />{next}</>;
 }
-function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: {
+function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat, nav }: {
   ride: TripRide; party: Party | null; badge?: Badge;
   onChange: (r: TripRide | null) => void; onRate: (rideId: string, name: string, noShow: boolean) => void;
-  unread?: number; onChat?: () => void;
+  unread?: number; onChat?: () => void; nav?: NavProp;
 }) {
   const toast = useToast();
   // the rider pays the fare less any discount (Umdriveni pays you that part) and wallet money
@@ -123,7 +125,7 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
   const target = ride.status === 'in_progress' ? { lat: ride.dropoff_lat, lng: ride.dropoff_lng } : { lat: ride.pickup_lat, lng: ride.pickup_lng };
   const stops = ride.stops ?? [];
   const via = ride.status === 'in_progress' && stops.length ? `&waypoints=${stops.map((x) => `${x.lat},${x.lng}`).join('%7C')}` : '';
-  const nav = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}${via}&travelmode=driving`;
+  const navUrl = `https://www.google.com/maps/dir/?api=1&destination=${target.lat},${target.lng}${via}&travelmode=driving`;
   const stopCash = +(ride.stop_cash_due ?? 0);
   const next: [string, string] = ride.status === 'accepted' ? ['arrived', "I've arrived"] : ride.status === 'arrived' ? ['start', cash ? 'Cash received · Start trip' : 'Start trip'] : ['completed', 'Complete trip'];
 
@@ -224,7 +226,8 @@ function RideTrip({ ride, party, badge, onChange, onRate, unread = 0, onChat }: 
         </div>
       )}
       {ride.status === 'in_progress' && stopCash > 0 && <div className="notice warn" style={{ marginTop: 12 }}><b>Collect {money2(stopCash)} more cash at the drop-off.</b> The rider added a stop during the trip, so the fare went up to {money(ride.est_fare)}.</div>}
-      <a className="btn ghost block" style={{ marginTop: 14 }} href={nav} target="_blank" rel="noopener">Navigate to {ride.status === 'in_progress' ? (stops.length ? `drop-off via ${stops.length} stop${stops.length > 1 ? 's' : ''}` : 'drop-off') : 'pickup'}</a>
+      {nav ? <NavButtons nav={nav} to={ride.status === 'in_progress' ? (stops.length ? `drop-off via ${stops.length} stop${stops.length > 1 ? 's' : ''}` : 'drop-off') : 'pickup'} />
+        : <a className="btn ghost block" style={{ marginTop: 14 }} href={navUrl} target="_blank" rel="noopener">Open in Google Maps</a>}
       <button className={`btn ${next[0] === 'completed' ? 'green' : 'sun'} block`} style={{ marginTop: 10 }} disabled={busy || (next[0] === 'start' && cardPending)} onClick={go}>{next[1]}</button>
       {ride.status !== 'in_progress' && <button className="btn ghost block" style={{ marginTop: 10, color: 'var(--red)' }} onClick={() => setCancelling(true)}>{ride.status === 'arrived' ? "Rider didn't show up / cancel" : 'Cancel trip'}</button>}
       {cancelling && <CancelSheet onClose={() => setCancelling(false)} onPick={cancel} />}
@@ -282,7 +285,20 @@ export function RateRider({ rideId, name, noShow, onClose }: { rideId: string; n
 
 type Delivery = { order_id: string; code: string; items: { name: string; size: string | null; qty: number; is_alcohol: boolean }[]; has_alcohol: boolean; note: string | null; shop: string; shop_whatsapp: string | null; customer: string; phone: string | null; status: string };
 /** A drinks delivery: collect at the shop, bring it to the customer, check ID for alcohol. Already paid by card: never take cash. */
-function DeliveryView({ ride, onChange }: { ride: TripRide; onChange: (r: TripRide | null) => void }) {
+/** Directions in the app (reopens the banner) + the phone's own map apps. */
+function NavButtons({ nav, to }: { nav: NavProp; to: string }) {
+  return (
+    <div className="nav-btns">
+      {!nav.open && <button className="btn block" onClick={nav.onOpen}>Directions to {to}</button>}
+      <div className="row" style={{ gap: 8 }}>
+        <a className="btn ghost grow" href={nav.links.google} target="_blank" rel="noopener">Google Maps</a>
+        <a className="btn ghost grow" href={nav.links.waze} target="_blank" rel="noopener">Waze</a>
+      </div>
+    </div>
+  );
+}
+
+function DeliveryView({ ride, onChange, nav: navP }: { ride: TripRide; onChange: (r: TripRide | null) => void; nav?: NavProp }) {
   const toast = useToast();
   const [d, setD] = useState<Delivery | null>(null);
   const [busy, setBusy] = useState(false);
@@ -331,7 +347,7 @@ function DeliveryView({ ride, onChange }: { ride: TripRide; onChange: (r: TripRi
       </div>
       {going && d?.has_alcohol && <label className="check18" style={{ marginTop: 12 }}><input type="checkbox" checked={idOk} onChange={(e) => setIdOk(e.target.checked)} />
         <span><b>I checked {first}&apos;s ID: 18 or older.</b> No ID or under 18? Don&apos;t hand over the alcohol: tap &quot;Couldn&apos;t deliver&quot;.</span></label>}
-      <a className="btn ghost block" style={{ marginTop: 14 }} href={nav} target="_blank" rel="noopener">Navigate to {going ? first : ride.pickup_address}</a>
+      {navP ? <NavButtons nav={navP} to={going ? (first ?? 'the customer') : 'pickup'} /> : <a className="btn ghost block" style={{ marginTop: 14 }} href={nav} target="_blank" rel="noopener">Open in Google Maps</a>}
       <button className={`btn ${going ? 'green' : 'sun'} block`} style={{ marginTop: 10 }} disabled={busy || (going && !!d?.has_alcohol && !idOk)} onClick={step}>
         {ride.status === 'accepted' ? `I'm at ${ride.pickup_address}` : ride.status === 'arrived' ? 'Collected · start delivery' : 'Delivered'}</button>
       {going && <button className="btn ghost block" style={{ marginTop: 10, color: 'var(--red)' }} disabled={busy} onClick={() => setFailing(true)}>Couldn&apos;t deliver</button>}

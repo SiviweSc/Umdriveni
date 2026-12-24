@@ -22,6 +22,7 @@ import { SignedContract } from '@/components/Contract';
 import { DriverStatements } from './Statements';
 import { BankDetails } from './Bank';
 import { AddPlace } from './AddPlace';
+import { Navigator, navLinks, type NavStop } from './Navigator';
 import { CaseSheet, ChatSheet, HelpSheet, daysLeft, useTripChat, type DriverCase } from './Support';
 import { isSunday, numBalance, payDayText, saDate, type Balance } from '@/lib/statements';
 
@@ -121,6 +122,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   /** Follow the driver on the map until they drag it; the "my location" button turns following back on. */
   const followRef = useRef(true);
   const tripRef = useRef(false);
+  /** in-app directions are showing: the map follows the car during the trip too */
+  const navRef = useRef(false);
   /** Centre the map on the driver in the part of the map the bottom sheet doesn't cover. */
   const focusMe = useCallback((zoom?: number, animate = true) => {
     const h = mapRef.current, p = meRef.current;
@@ -129,7 +132,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     const box = h.map.getContainer().getBoundingClientRect();
     const sheetTop = document.querySelector('.sheet')?.getBoundingClientRect().top ?? box.bottom;
     const visibleBottom = Math.max(box.top + box.height * 0.35, Math.min(sheetTop, box.bottom)) - box.top;
-    const top = 76; // the round buttons and earnings chip
+    const top = navRef.current ? 236 : 76; // the round buttons and earnings chip (and the directions banner)
     const targetY = top + (visibleBottom - top) / 2;
     const pt = h.map.project([p.lat, p.lng], z).add([0, box.height / 2 - targetY]);
     h.map.setView(h.map.unproject(pt, z), z, { animate });
@@ -214,7 +217,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
       const h = mapRef.current;
       if (h) {
         if (!h.me) { h.me = h.L.marker([p.lat, p.lng], { icon: carIcon(h.L, true), zIndexOffset: 1000 }).addTo(h.map); focusMe(17, false); }
-        else { h.me.setLatLng([p.lat, p.lng]); if (followRef.current && !tripRef.current) focusMe(); }
+        else { h.me.setLatLng([p.lat, p.lng]); if (followRef.current && (!tripRef.current || navRef.current)) focusMe(); }
       }
       sendLocation();
     }, () => setGpsError(true), { enableHighAccuracy: true, maximumAge: 5000 });
@@ -277,6 +280,18 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
     } else if (online) open.forEach((r) => h.L.marker([r.pickup_lat, r.pickup_lng], { icon: pinIcon(h.L, 'a') }).addTo(h.layer).bindTooltip(money(r.est_fare)));
   }, [trip, open, online]);
 
+  // ---------- directions: open by themselves when a trip is accepted and when it starts (to the pickup, then via the stops to the drop-off)
+  const [navOn, setNavOn] = useState(true);
+  const navStops: NavStop[] = !trip || trip.queued_after ? []
+    : trip.status === 'accepted' ? [{ lat: +trip.pickup_lat, lng: +trip.pickup_lng, label: 'the pickup' }]
+    : trip.status === 'in_progress' ? [...(trip.stops ?? []).map((x, i) => ({ lat: +x.lat, lng: +x.lng, label: `stop ${i + 1}` })), { lat: +trip.dropoff_lat, lng: +trip.dropoff_lng, label: 'the drop-off' }]
+    : [];
+  const navStage = trip ? `${trip.id}:${trip.status}` : '';
+  useEffect(() => { if (navStage) setNavOn(true); }, [navStage]);
+  const showNav = navOn && navStops.length > 0;
+  useEffect(() => { navRef.current = showNav; if (showNav) { followRef.current = true; setTimeout(() => focusMe(17), 50); } }, [showNav, focusMe]);
+  const getMap = useCallback(() => mapRef.current, []);
+
   async function toggle(skipAlerts = false) {
     const goingOnline = !online;
     // trips are offered to one driver at a time with 3 minutes to answer: alerts must be on to go online
@@ -318,7 +333,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   else if (!vehicle.is_active) body = <><h2>Hi {first}</h2><div className="notice" style={{ marginTop: 14 }}>Your car ({vehicle.plate}) has been taken off the road by the Umdriveni office. Contact them to get back on the road.</div></>;
   else if (trip) body = <TripView ride={trip} party={party} badge={badges[trip.id]} unread={chatOpen ? 0 : chat.unread} onChat={() => { setChatOpen(true); chat.clear(); }}
     onChange={(r) => { setTrip(r); if (!r) { loadTrip(); loadOpen(); loadEarnings(); loadRules(); } }} onRate={(rideId, name, noShow) => setRate({ rideId, name, noShow })}
-    next={nextTrip ? <NextTripCard ride={nextTrip} badge={badges[nextTrip.id]} /> : null} />;
+    next={nextTrip ? <NextTripCard ride={nextTrip} badge={badges[nextTrip.id]} /> : null}
+    nav={navStops.length ? { links: navLinks(navStops), open: navOn, onOpen: () => setNavOn(true) } : undefined} />;
   else {
     const owe = earn ? earn.todayCash - earn.today : 0;
     body = (
@@ -378,7 +394,7 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
   }
 
   return (
-    <div className="shell">
+    <div className={`shell${showNav ? ' nav-on' : ''}`}>
       <div className="float-top">
         <button className="circle" aria-label="Sign out" title="Sign out" onClick={() => confirm('Sign out of Umdriveni on this phone? You will go offline.') && sb.rpc('set_driver_status', { p_online: false }).then(signOutEverywhere)}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg></button>
@@ -387,6 +403,8 @@ export function DriverHome({ profile: initial, regions, onSignContract }: { prof
         <button className="circle" aria-label="My location" onClick={() => { followRef.current = true; focusMe(17); }}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden><circle cx="12" cy="12" r="7" /><circle cx="12" cy="12" r="2" fill="currentColor" /><path d="M12 1v4M12 19v4M1 12h4M19 12h4" /></svg></button>
       </div>
+      {showNav && trip && <Navigator key={navStage} me={me} stops={navStops} getMap={getMap} onClose={() => setNavOn(false)}
+        title={trip.status === 'accepted' ? `To pickup: ${trip.pickup_address}` : `To drop-off: ${trip.dropoff_address}`} />}
       <SosButton rideId={trip?.id} who="driver" name={profile.full_name} phone={profile.phone} />
       {alertsAsk && <AlertsSheet onReady={() => toggle(true)} onSkip={() => toggle(true)} onClose={() => setAlertsAsk(false)} />}
       {offered && <OfferSheet key={`${offered.id}-${offered.offer_expires_at}`} ride={offered} me={me} busy={accepting === offered.id} onAccept={() => accept(offered.id)} onPass={(why) => pass(offered.id, why)}

@@ -355,6 +355,22 @@ export function RiderHome({ profile: initialProfile, settings, regions }: { prof
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [regions, towns, choose, showMe, toast, party]);
 
+  // ---------- the office's live map: where the rider is (once when the app finds them; every ~20 s while they have a trip)
+  const lastPing = useRef(0);
+  const ping = useCallback((p: { lat: number; lng: number; acc?: number }, force = false) => {
+    if (!force && Date.now() - lastPing.current < 20000) return;
+    lastPing.current = Date.now();
+    sb.rpc('rider_ping', { p_lat: p.lat, p_lng: p.lng, p_acc: p.acc != null ? Math.round(p.acc) : null }).then(() => {}, () => {});
+  }, [sb]);
+  useEffect(() => { if (me) ping(me, true); }, [me, ping]);
+  const tripLive = !!ride && ['requested', 'accepted', 'arrived', 'in_progress'].includes(ride.status);
+  useEffect(() => {
+    if (!tripLive || !navigator.geolocation) return;
+    const id = navigator.geolocation.watchPosition((pos) => ping({ lat: pos.coords.latitude, lng: pos.coords.longitude, acc: pos.coords.accuracy }),
+      () => {}, { enableHighAccuracy: true, maximumAge: 10000 });
+    return () => navigator.geolocation.clearWatch(id);
+  }, [tripLive, ping]);
+
   // ---------- choose on the map: the map slides under a fixed pin
   const startMapPick = (which: Which, at?: { lat: number; lng: number } | null, hint = '') => {
     setSearch(null);
